@@ -57,19 +57,12 @@ import '../styles/game.css';
     </div>
     <div id="popups" aria-hidden="true"></div>
 
-    <!-- Touch controls -->
+    <!-- Touch controls: floating joystick (drag to roll) + JUMP. No arrow pads. -->
     <div id="touch-controls" class="hidden">
-      <div class="touch-cluster touch-left-cluster">
-        <button id="touch-left" class="touch-btn" aria-label="Move left">&#9664;</button>
-        <button id="touch-right" class="touch-btn" aria-label="Move right">&#9654;</button>
+      <div id="joystick" class="joystick" role="application" aria-label="Roll joystick. Drag to move the ball.">
+        <div id="joystick-knob" class="joystick-knob"></div>
       </div>
-      <div class="touch-cluster touch-right-cluster">
-        <div class="touch-fwd-back">
-          <button id="touch-forward" class="touch-btn" aria-label="Move forward">&#9650;</button>
-          <button id="touch-back" class="touch-btn" aria-label="Move backward">&#9660;</button>
-        </div>
-        <button id="touch-jump" class="touch-btn touch-jump" aria-label="Jump">JUMP</button>
-      </div>
+      <button id="touch-jump" class="touch-btn touch-jump" aria-label="Jump">JUMP</button>
     </div>
 
     <!-- Main menu -->
@@ -157,7 +150,7 @@ import '../styles/game.css';
         <button id="set-music" class="toggle-btn on"><span>Music</span><span class="toggle-state">ON</span></button>
         <div class="how-to">
           <h3>How to play</h3>
-          <p><b>Roll:</b> WASD or arrow keys. On mobile use the on-screen buttons or drag to steer.</p>
+          <p><b>Roll:</b> WASD or arrow keys on desktop. On mobile, drag the on-screen joystick (or swipe anywhere) to steer the ball.</p>
           <p><b>Jump:</b> Space or the JUMP button. Time it to clear gaps, bounce pads launch you sky-high.</p>
           <p><b>Watch out:</b> spinning bars, moving blocks, hammers and barriers knock you back. Disappearing tiles blink before they vanish, crumbling tiles break under you.</p>
           <p><b>Boost:</b> dark pads with yellow chevrons launch you forward. Green flags are checkpoints worth +250.</p>
