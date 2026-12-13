@@ -89,7 +89,7 @@ export class SkyBallGame {
     this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
     this.scene.environmentIntensity = 0.35;
 
-    this.camera = new THREE.PerspectiveCamera(62, 1, 0.1, 500);
+    this.camera = new THREE.PerspectiveCamera(58, 1, 0.1, 500);
     this.camera.position.set(0, 8, 12);
 
     const hemi = new THREE.HemisphereLight(0xbfe3ff, 0xffe0b3, 0.85);
@@ -531,7 +531,7 @@ export class SkyBallGame {
 
     if (this.phase !== 'PAUSED') {
       this.elapsed += dt;
-      this.course.update(dt, this.elapsed);
+      this.course.update(dt, this.elapsed, ballPos.z);
       this.particles.update(dt);
       this.updateEnvironment(dt, ballPos);
 

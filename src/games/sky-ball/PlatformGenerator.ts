@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { BIOMES, biomeIndexAt, type CollectibleKind, type PlatformKind } from './types';
+import { biomeIndexAt, type CollectibleKind, type PlatformKind } from './types';
 
 export interface Platform {
   kind: PlatformKind;
@@ -54,6 +54,9 @@ export interface Collectible {
 
 const rand = (a: number, b: number) => a + Math.random() * (b - a);
 const clamp = THREE.MathUtils.clamp;
+
+/** The one and only track width. Constant from start to horizon — never tapered. */
+export const TRACK_WIDTH = 7;
 
 function starGeometry(): THREE.ExtrudeGeometry {
   const shape = new THREE.Shape();
@@ -118,28 +121,7 @@ export class PlatformGenerator {
     star: new THREE.MeshStandardMaterial({ color: 0xffd84d, emissive: 0xc78a00, roughness: 0.3, metalness: 0.55 }),
   };
 
-  private biomeMatCache = new Map<string, THREE.MeshStandardMaterial>();
   private propMatCache = new Map<string, THREE.MeshStandardMaterial>();
-
-  private biomeTopMat(biomeIdx: number): THREE.MeshStandardMaterial {
-    const key = `top-${biomeIdx}`;
-    let m = this.biomeMatCache.get(key);
-    if (!m) {
-      m = new THREE.MeshStandardMaterial({ color: BIOMES[biomeIdx].top, roughness: 0.6 });
-      this.biomeMatCache.set(key, m);
-    }
-    return m;
-  }
-
-  private biomeTrimMat(biomeIdx: number): THREE.MeshStandardMaterial {
-    const key = `trim-${biomeIdx}`;
-    let m = this.biomeMatCache.get(key);
-    if (!m) {
-      m = new THREE.MeshStandardMaterial({ color: BIOMES[biomeIdx].trim, roughness: 0.5 });
-      this.biomeMatCache.set(key, m);
-    }
-    return m;
-  }
 
   private propMat(color: number, emissive = 0): THREE.MeshStandardMaterial {
     const key = `${color}-${emissive}`;
@@ -151,8 +133,28 @@ export class PlatformGenerator {
     return m;
   }
 
+  /** THE runway: a single continuous rectangular mesh. No segments, no taper, no joints. */
+  runway: THREE.Mesh;
+
   constructor(scene: THREE.Scene) {
     scene.add(this.course);
+    const topMat = new THREE.MeshStandardMaterial({ color: 0xf7f2e7, roughness: 0.55 });
+    const sideMat = new THREE.MeshStandardMaterial({ color: 0xd9e4ef, roughness: 0.6 });
+    const bottomMat = new THREE.MeshStandardMaterial({ color: 0xaebdcb, roughness: 0.8 });
+    // BoxGeometry material order: +x, -x, +y (top), -y (bottom), +z, -z.
+    this.runway = new THREE.Mesh(
+      new THREE.BoxGeometry(TRACK_WIDTH, 0.9, 400),
+      [sideMat, sideMat, topMat, bottomMat, sideMat, sideMat],
+    );
+    this.runway.position.set(0, -0.45, -104);
+    this.runway.castShadow = true;
+    this.runway.receiveShadow = true;
+    scene.add(this.runway);
+  }
+
+  /** Slide the single runway mesh along the ball so its ends stay beyond the fog. */
+  followRunway(ballZ: number): void {
+    this.runway.position.z = ballZ - 110;
   }
 
   reset(): void {
@@ -170,7 +172,7 @@ export class PlatformGenerator {
     this.nextCheckpointAt = 380;
     this.sinceObstacle = 0;
     // Generous start island the ball spawns on.
-    const start = this.makePlatform({ kind: 'standard', x: 0, topY: 0, z: 3, w: 9, d: 16, dist: 0 });
+    const start = this.makePlatform({ kind: 'standard', x: 0, topY: 0, z: 3, w: TRACK_WIDTH, d: 16, dist: 0 });
     this.platforms.push(start);
     this.course.add(start.group);
   }
@@ -190,46 +192,25 @@ export class PlatformGenerator {
     const yBack = opts.yBack ?? topY;
     const group = new THREE.Group();
     group.position.set(x, topY, z);
-    // Pitch the whole segment so its surface runs from yBack (near) up/down to yFront (far):
-    // a real ramp whose far end meets the next segment's near end at the shared joint height.
-    if (kind !== 'rotating') {
-      group.rotation.x = Math.asin(clamp((yFront - yBack) / d, -0.9, 0.9));
-    }
+    // No pitch, no per-segment slab: the visible track is the single runway mesh
+    // (see constructor). A platform group carries only gameplay state plus, for
+    // special sections, a thin surface overlay/decor sitting flush on that runway.
 
     let fadeMat: THREE.MeshStandardMaterial | null = null;
-    let topMat: THREE.Material = this.biomeTopMat(biomeIdx);
-    let trimMat: THREE.Material = this.biomeTrimMat(biomeIdx);
-    if (kind === 'slippery') { topMat = this.mat.slippery; trimMat = this.mat.trimIce; }
-    else if (kind === 'breakable') { topMat = this.mat.breakable; trimMat = this.mat.crack; }
-    else if (kind === 'boost') { topMat = this.mat.boostTop; trimMat = this.mat.trimYellow; }
-    else if (kind === 'moving') trimMat = this.mat.trimYellow;
-    else if (kind === 'bouncing') trimMat = this.mat.trimRed;
-    else if (kind === 'rotating') trimMat = this.mat.trimTeal;
-    else if (kind === 'checkpoint') trimMat = this.mat.trimGreen;
-    else if (kind === 'disappearing') {
+    if (kind === 'disappearing') {
       fadeMat = new THREE.MeshStandardMaterial({ color: 0xb79aff, roughness: 0.4, transparent: true });
-      topMat = fadeMat; trimMat = this.mat.trimPurple;
     }
-
-    group.add(this.box(topMat, w, 0.8, d, 0, -0.4, 0));
-    group.add(this.box(trimMat, w + 0.16, 0.14, d + 0.16, 0, -0.87, 0));
 
     // Biome side prop on a mini floating islet beside the track.
     if (kind !== 'checkpoint' && Math.random() < 0.5) {
       this.addBiomeProp(group, biomeIdx, w, d);
     }
 
-    // Floating-island rock underside.
-    if (kind !== 'boost') {
-      const rock = new THREE.Mesh(this.coneGeo, this.mat.rock);
-      rock.scale.set(w * 0.42, 2.3, d * 0.42);
-      rock.rotation.x = Math.PI;
-      rock.position.y = -2.05;
-      rock.receiveShadow = true;
-      group.add(rock);
-    }
-
-    if (kind === 'bouncing') {
+    if (kind === 'slippery') {
+      const ice = this.box(this.mat.slippery, w, 0.05, d, 0, 0.025, 0);
+      ice.castShadow = false;
+      group.add(ice);
+    } else if (kind === 'bouncing') {
       const pad = new THREE.Mesh(this.cylGeo, this.mat.padRed);
       pad.scale.set(0.95, 0.28, 0.95); pad.position.y = 0.14;
       pad.castShadow = true; pad.receiveShadow = true;
@@ -257,6 +238,9 @@ export class PlatformGenerator {
       arrow.castShadow = false;
       group.add(arrow);
     } else if (kind === 'breakable') {
+      const slab = this.box(this.mat.breakable, w, 0.05, d, 0, 0.025, 0);
+      slab.castShadow = false;
+      group.add(slab);
       for (let i = 0; i < 3; i++) {
         const crack = this.box(this.mat.crack, rand(0.9, 1.7), 0.04, 0.12, rand(-w / 4, w / 4), 0.02, rand(-d / 4, d / 4));
         crack.rotation.y = rand(0, Math.PI);
@@ -272,14 +256,19 @@ export class PlatformGenerator {
         group.add(pole);
       }
       group.add(this.box(this.mat.banner, w - 0.4, 0.62, 0.1, 0, 2.1, -d / 2 + 0.35));
-      group.add(this.box(this.mat.top, w - 1.1, 0.34, 0.12, 0, 2.1, -d / 2 + 0.35));
+      group.add(this.box(this.propMat(0xffffff), w - 1.1, 0.34, 0.12, 0, 2.1, -d / 2 + 0.35));
       const ring = new THREE.Mesh(this.torusGeo, this.mat.ring);
       ring.scale.setScalar(1.15);
       ring.rotation.x = Math.PI / 2;
       ring.position.y = 0.07;
       group.add(ring);
     } else if (kind === 'disappearing') {
-      const stripe = this.box(this.mat.trimPurple, w * 0.6, 0.07, 0.4, 0, 0.04, 0);
+      // Surface overlay only (the runway itself never has holes in its geometry);
+      // it blinks/vanishes in sync with the hitbox solid state in update().
+      const overlay = this.box(fadeMat ?? this.mat.trimPurple, w, 0.05, d, 0, 0.03, 0);
+      overlay.castShadow = false;
+      group.add(overlay);
+      const stripe = this.box(this.mat.trimPurple, w * 0.6, 0.07, 0.4, 0, 0.06, 0);
       stripe.castShadow = false;
       group.add(stripe);
     }
@@ -288,7 +277,7 @@ export class PlatformGenerator {
       kind, group, w, d, topY, yFront, yBack,
       baseX: x, baseZ: z, angle: 0, angleDelta: 0,
       delta: new THREE.Vector3(), phase: rand(0, Math.PI * 2),
-      speed: rand(0.7, 1.15), range: kind === 'moving' ? rand(1.1, 1.9) : rand(1.2, 2),
+      speed: rand(0.7, 1.15), range: kind === 'moving' ? rand(0.5, 0.9) : rand(1.2, 2),
       solid: true, stood: 0, broken: false, fallVel: 0, cycleT: rand(0, 1.5),
       checkpointHit: false, boostCooldown: 0, fadeMat, centerZ: z,
     };
@@ -395,54 +384,25 @@ export class PlatformGenerator {
     const kind: PlatformKind = isCheckpoint ? 'checkpoint' : this.pickKind(dist, biomeIdx);
     if (isCheckpoint) this.nextCheckpointAt += rand(360, 460);
 
-    // Continuous track: long segments joined end-to-end. Occasional small
-    // jump gaps only — the road never breaks into scattered islands.
-    let w = THREE.MathUtils.lerp(6.0, 4.8, difficulty);
-    let d = rand(8, 12);
-    if (kind === 'narrow') w = Math.max(3.2, w * 0.62);
-    if (kind === 'checkpoint') { w = 7.2; d = 9; }
-    if (kind === 'rotating') { w = Math.max(w, 5.4); d = Math.max(d, 9); }
-    if (kind === 'boost') { w = Math.max(w, 5.2); d = Math.max(d, 9); }
-
-    const hasGap = dist > 250 && Math.random() < 0.1;
-    const gap = hasGap ? rand(2.2, 3.2) : 0;
-    const maxShift = gap > 0 ? rand(0.8, 1.6) : rand(0.4, 1.1);
-    let x = clamp(this.prevX + rand(-maxShift, maxShift) - this.prevX * 0.07, -6.5, 6.5);
-    if (kind === 'checkpoint') x = clamp(this.prevX, -5, 5);
-    // Ramp profile: this segment starts (near end) at the previous segment's far-end
-    // height, then pitches up or down to its own far end — next segment continues from there.
-    const jointY = this.prevTopY;
-    const yBack = gap > 0 ? clamp(jointY + rand(-0.3, 0.5), -4, 8) : jointY;
-    let yFront: number;
-    if (kind === 'rotating') {
-      yFront = yBack;
-    } else {
-      const bigRamp = Math.random() < 0.22;
-      let dySeg = bigRamp ? rand(2.4, 3.6) * (Math.random() < 0.5 ? -1 : 1) : rand(-2.1, 2.1);
-      if (isCheckpoint) dySeg *= 0.3;
-      yFront = clamp(yBack + dySeg, -4, 8);
-    }
-    const topY = (yBack + yFront) / 2;
-    const centerZ = this.nextEdgeZ - gap - d / 2;
+    // One straight, flat runway: constant width, centreline x = 0, height 0, no gaps.
+    // Segment length here is only a gameplay spawn cadence — nothing visible is built per segment.
+    const w = TRACK_WIDTH;
+    const d = kind === 'checkpoint' ? 14 : rand(10, 14);
+    const x = 0;
+    const yBack = 0;
+    const yFront = 0;
+    const topY = 0;
+    const centerZ = this.nextEdgeZ - d / 2;
 
     const platform = this.makePlatform({ kind, x, topY, z: centerZ, w, d, dist, biomeIdx, yFront, yBack });
     this.platforms.push(platform);
     this.course.add(platform.group);
 
-    // Gem line along the track, or a bonus arc over a jump gap.
+    // Gem line along the runway.
     if (Math.random() < 0.55 && kind !== 'checkpoint') {
-      const gx = clamp(rand(-1, 1) * (w / 2 - 0.7), -(w / 2 - 0.7), w / 2 - 0.7);
+      const gx = clamp(rand(-1, 1) * (w / 2 - 0.8), -(w / 2 - 0.8), w / 2 - 0.8);
       for (let i = -1; i <= 1; i++) {
         this.addCollectible(Math.random() < 0.12 ? 'purple' : 'blue', new THREE.Vector3(gx, 1.15, i * 2.2), platform.group);
-      }
-    } else if (dist > 120 && gap > 0 && Math.random() < 0.5) {
-      const kind2: CollectibleKind = Math.random() < 0.3 ? 'star' : 'blue';
-      for (let i = 0; i < 3; i++) {
-        const t = (i + 1) / 4;
-        const z = THREE.MathUtils.lerp(this.nextEdgeZ, centerZ + d / 2, t);
-        const px = THREE.MathUtils.lerp(this.prevX, x, t);
-        const py = THREE.MathUtils.lerp(this.prevTopY, yBack, t) + 1.1 + Math.sin(t * Math.PI) * 1.2;
-        this.addCollectible(kind2, new THREE.Vector3(px, py - topY + topY, z), null, true);
       }
     }
 
@@ -457,7 +417,7 @@ export class PlatformGenerator {
 
     this.nextEdgeZ = centerZ - d / 2;
     this.prevX = x;
-    this.prevTopY = yFront;
+    this.prevTopY = 0;
   }
 
   private addCollectible(kind: CollectibleKind, localPos: THREE.Vector3, parent: THREE.Group | null, worldPos = false): void {
@@ -548,7 +508,8 @@ export class PlatformGenerator {
     return out;
   }
 
-  update(dt: number, time: number): void {
+  update(dt: number, time: number, ballZ?: number): void {
+    if (ballZ !== undefined) this.followRunway(ballZ);
     for (const p of this.platforms) {
       const prevX = p.group.position.x, prevZ = p.group.position.z, prevY = p.group.position.y;
       if (p.kind === 'moving') {

@@ -30,7 +30,7 @@ export class CameraController {
   addShake(amount: number): void { this.shake = Math.min(0.5, this.shake + amount); }
 
   snap(targetPos: THREE.Vector3): void {
-    this.pos.set(targetPos.x, targetPos.y + 7.5, targetPos.z + 10);
+    this.pos.set(targetPos.x, targetPos.y + 8.6, targetPos.z + 12.8);
     this.look.copy(targetPos).add(new THREE.Vector3(0, 1, -4));
     this.camera.position.copy(this.pos);
     this.camera.lookAt(this.look);
@@ -46,10 +46,12 @@ export class CameraController {
       this.look.lerp(new THREE.Vector3(ballPos.x, ballPos.y + 0.8, ballPos.z), 1 - Math.exp(-dt * 4));
     } else {
       const lift = Math.max(0, ballVelY) * 0.12;
-      const off = new THREE.Vector3(0, 7.6 + lift, 10.2).applyAxisAngle(new THREE.Vector3(0, 1, 0), this.yawOffset);
+      // Further back and higher with a narrower lens: parallel runway edges stay
+      // parallel-looking, the foreground does not balloon into a triangle.
+      const off = new THREE.Vector3(0, 8.6 + lift, 12.8).applyAxisAngle(new THREE.Vector3(0, 1, 0), this.yawOffset);
       const desired = new THREE.Vector3(ballPos.x + off.x, Math.max(ballPos.y + off.y, 2.2), ballPos.z + off.z);
       this.pos.lerp(desired, 1 - Math.exp(-dt * 5.5));
-      const lookTarget = new THREE.Vector3(ballPos.x * 0.92, ballPos.y + 1.1, ballPos.z - 5 - boostAmount * 3);
+      const lookTarget = new THREE.Vector3(ballPos.x * 0.92, ballPos.y + 1.1, ballPos.z - 6.5 - boostAmount * 3);
       this.look.lerp(lookTarget, 1 - Math.exp(-dt * 7));
       // Ease the drag yaw back to centre so upcoming obstacles stay readable.
       this.yawOffset *= Math.exp(-dt * 0.35);
@@ -59,7 +61,7 @@ export class CameraController {
     const sy = (Math.random() - 0.5) * this.shake * 0.5;
     this.camera.position.set(this.pos.x + sx, this.pos.y + sy, this.pos.z);
     this.camera.lookAt(this.look.x + sx * 0.5, this.look.y + sy * 0.5, this.look.z);
-    const targetFov = 62 + boostAmount * 12;
+    const targetFov = 58 + boostAmount * 12;
     if (Math.abs(this.camera.fov - targetFov) > 0.05) {
       this.camera.fov += (targetFov - this.camera.fov) * Math.min(1, dt * 6);
       this.camera.updateProjectionMatrix();

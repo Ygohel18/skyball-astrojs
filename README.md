@@ -20,9 +20,13 @@ Live: https://skyball.crushcode.site
 | Gem Rush | Collect 30 gems within 60 seconds. |
 | Checkpoint | Reach each checkpoint flag before the clock runs out; falling returns you to the last flag. |
 
-The course is one **continuous winding sky track** — long pitched ramp segments joined
-end-to-end at shared joint heights (so the road rises and falls smoothly, with real
-slope physics), and only occasional small jump gaps. As you roll it
+The course is **one continuous, flat, rectangular floating runway** — a single
+`BoxGeometry` mesh of constant width (7 m) and uniform thickness, running straight
+into the sky with no segments, joints, gaps, tapering or pitch. Its length is recycled
+around the player beyond the fog so it never visibly ends. Gameplay sections (boost
+pads, bounce pads, checkpoint arches, ice / crumbling / vanishing overlays, rotating
+hubs) are flush surface details on that one runway; obstacles, collectibles, modes,
+scoring and controls are unchanged. As you roll it
 cycles through six **biomes** every 450 m — Sky Fields, Golden Dunes, Frost Peaks,
 Jungle Canopy, Lava Ridge and Neon Night — each recoloring the sky, fog, cloud-sea,
 track and sunlight, adding its own side props (cacti, snowy pines, palms, crystals…)
