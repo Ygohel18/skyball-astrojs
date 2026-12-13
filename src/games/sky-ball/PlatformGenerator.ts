@@ -6,7 +6,10 @@ export interface Platform {
   group: THREE.Group;
   w: number;
   d: number;
+  /** Centre height; surface height varies linearly yFront (far end) -> yBack (near end). */
   topY: number;
+  yFront: number;
+  yBack: number;
   baseX: number;
   baseZ: number;
   angle: number;
@@ -180,11 +183,18 @@ export class PlatformGenerator {
     return m;
   }
 
-  private makePlatform(opts: { kind: PlatformKind; x: number; topY: number; z: number; w: number; d: number; dist: number; biomeIdx?: number; prevTopY?: number }): Platform {
+  private makePlatform(opts: { kind: PlatformKind; x: number; topY: number; z: number; w: number; d: number; dist: number; biomeIdx?: number; yFront?: number; yBack?: number }): Platform {
     const { kind, x, topY, z, w, d } = opts;
     const biomeIdx = opts.biomeIdx ?? biomeIndexAt(opts.dist);
+    const yFront = opts.yFront ?? topY;
+    const yBack = opts.yBack ?? topY;
     const group = new THREE.Group();
     group.position.set(x, topY, z);
+    // Pitch the whole segment so its surface runs from yBack (near) up/down to yFront (far):
+    // a real ramp whose far end meets the next segment's near end at the shared joint height.
+    if (kind !== 'rotating') {
+      group.rotation.x = Math.asin(clamp((yFront - yBack) / d, -0.9, 0.9));
+    }
 
     let fadeMat: THREE.MeshStandardMaterial | null = null;
     let topMat: THREE.Material = this.biomeTopMat(biomeIdx);
@@ -204,18 +214,8 @@ export class PlatformGenerator {
     group.add(this.box(topMat, w, 0.8, d, 0, -0.4, 0));
     group.add(this.box(trimMat, w + 0.16, 0.14, d + 0.16, 0, -0.87, 0));
 
-    // Slope wedge bridging the joint to the previous segment so the track reads continuous.
-    if (opts.prevTopY !== undefined) {
-      const dy = topY - opts.prevTopY;
-      if (Math.abs(dy) > 0.1) {
-        const wedge = this.box(topMat, w * 0.94, 0.8, 2.8, 0, -dy / 2 - 0.38, -d / 2 + 1.2);
-        wedge.rotation.x = Math.atan2(dy, 2.8);
-        group.add(wedge);
-      }
-    }
-
     // Biome side prop on a mini floating islet beside the track.
-    if (kind !== 'checkpoint' && Math.random() < 0.34) {
+    if (kind !== 'checkpoint' && Math.random() < 0.5) {
       this.addBiomeProp(group, biomeIdx, w, d);
     }
 
@@ -285,7 +285,7 @@ export class PlatformGenerator {
     }
 
     return {
-      kind, group, w, d, topY,
+      kind, group, w, d, topY, yFront, yBack,
       baseX: x, baseZ: z, angle: 0, angleDelta: 0,
       delta: new THREE.Vector3(), phase: rand(0, Math.PI * 2),
       speed: rand(0.7, 1.15), range: kind === 'moving' ? rand(1.1, 1.9) : rand(1.2, 2),
@@ -409,12 +409,23 @@ export class PlatformGenerator {
     const maxShift = gap > 0 ? rand(0.8, 1.6) : rand(0.4, 1.1);
     let x = clamp(this.prevX + rand(-maxShift, maxShift) - this.prevX * 0.07, -6.5, 6.5);
     if (kind === 'checkpoint') x = clamp(this.prevX, -5, 5);
-    const dy = isCheckpoint ? rand(-0.2, 0.2) : gap > 0 ? rand(-0.2, 0.35) : rand(-0.45, 0.5);
-    const topY = clamp(this.prevTopY + dy, -3, 6);
+    // Ramp profile: this segment starts (near end) at the previous segment's far-end
+    // height, then pitches up or down to its own far end — next segment continues from there.
+    const jointY = this.prevTopY;
+    const yBack = gap > 0 ? clamp(jointY + rand(-0.3, 0.5), -4, 8) : jointY;
+    let yFront: number;
+    if (kind === 'rotating') {
+      yFront = yBack;
+    } else {
+      const bigRamp = Math.random() < 0.22;
+      let dySeg = bigRamp ? rand(2.4, 3.6) * (Math.random() < 0.5 ? -1 : 1) : rand(-2.1, 2.1);
+      if (isCheckpoint) dySeg *= 0.3;
+      yFront = clamp(yBack + dySeg, -4, 8);
+    }
+    const topY = (yBack + yFront) / 2;
     const centerZ = this.nextEdgeZ - gap - d / 2;
-    const prevTopY = this.prevTopY;
 
-    const platform = this.makePlatform({ kind, x, topY, z: centerZ, w, d, dist, biomeIdx, prevTopY });
+    const platform = this.makePlatform({ kind, x, topY, z: centerZ, w, d, dist, biomeIdx, yFront, yBack });
     this.platforms.push(platform);
     this.course.add(platform.group);
 
@@ -430,7 +441,7 @@ export class PlatformGenerator {
         const t = (i + 1) / 4;
         const z = THREE.MathUtils.lerp(this.nextEdgeZ, centerZ + d / 2, t);
         const px = THREE.MathUtils.lerp(this.prevX, x, t);
-        const py = THREE.MathUtils.lerp(this.prevTopY, topY, t) + 1.1 + Math.sin(t * Math.PI) * 1.2;
+        const py = THREE.MathUtils.lerp(this.prevTopY, yBack, t) + 1.1 + Math.sin(t * Math.PI) * 1.2;
         this.addCollectible(kind2, new THREE.Vector3(px, py - topY + topY, z), null, true);
       }
     }
@@ -446,7 +457,7 @@ export class PlatformGenerator {
 
     this.nextEdgeZ = centerZ - d / 2;
     this.prevX = x;
-    this.prevTopY = topY;
+    this.prevTopY = yFront;
   }
 
   private addCollectible(kind: CollectibleKind, localPos: THREE.Vector3, parent: THREE.Group | null, worldPos = false): void {
@@ -516,6 +527,13 @@ export class PlatformGenerator {
       head = hammerHead;
       this.obstacles.push({ kind, platform, pivot, head, speed: rand(1.4, 2.1), phase: rand(0, 6.28), range: 0.95, len: 0, localZ });
     }
+  }
+
+  /** Surface height of a (possibly pitched) segment at a world z. Linear yFront -> yBack. */
+  surfaceY(p: Platform, worldZ: number): number {
+    const frontZ = p.baseZ - p.d / 2;
+    const t = clamp((worldZ - frontZ) / p.d, 0, 1);
+    return p.yFront + (p.yBack - p.yFront) * t;
   }
 
   /** Convert a world position into a platform's local frame (handles rotation). */
@@ -621,7 +639,7 @@ export class PlatformGenerator {
       if (!p.solid) continue;
       const local = this.toLocal(p, ballPos, tmp);
       if (Math.abs(local.x) > p.w / 2 + 14 || Math.abs(local.z) > p.d / 2 + 14) continue;
-      const relY = ballPos.y - p.topY;
+      const relY = ballPos.y - this.surfaceY(p, ballPos.z);
       if (relY < -0.4 || relY > 2.6) continue;
       if (o.kind === 'bar') {
         if (relY > 1.7) continue;

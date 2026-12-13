@@ -142,7 +142,8 @@ export class UIManager {
     $(id).textContent = value;
   }
 
-  updateHUD(score: number, dist: number, gemsRun: number, combo: number, objectiveText: string, progress01: number, timerText: string | null): void {
+  updateHUD(score: number, dist: number, gemsRun: number, combo: number, objectiveText: string, progress01: number, timerText: string | null, biomeText = ''): void {
+    if (biomeText) this.setText('hud-biome', biomeText);
     this.setText('hud-score', String(score));
     this.setText('hud-dist', `${dist} m`);
     this.setText('hud-gems', String(gemsRun));

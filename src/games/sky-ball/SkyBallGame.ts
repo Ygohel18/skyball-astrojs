@@ -7,7 +7,7 @@ import { InputManager } from './InputManager';
 import { ParticleManager } from './ParticleManager';
 import { PlatformGenerator } from './PlatformGenerator';
 import { ProgressManager } from './ProgressManager';
-import { SKINS, MODE_INFO, BIOMES, biomeIndexAt, CHECKPOINT_START_TIME, CHECKPOINT_TIME_BONUS, GEM_RUSH_LIMIT, GEM_RUSH_TARGET, TIME_LIMIT, TIME_TARGET_DISTANCE, type GameMode, type GamePhase, type SkinDef } from './types';
+import { SKINS, MODE_INFO, BIOMES, BIOME_LENGTH, biomeIndexAt, CHECKPOINT_START_TIME, CHECKPOINT_TIME_BONUS, GEM_RUSH_LIMIT, GEM_RUSH_TARGET, TIME_LIMIT, TIME_TARGET_DISTANCE, type GameMode, type GamePhase, type SkinDef } from './types';
 import { UIManager } from './UIManager';
 
 const START = new THREE.Vector3(0, 0.5, 6);
@@ -629,7 +629,7 @@ export class SkyBallGame {
     const gp = this.ball.groundPlatform;
     if (gp && gp.kind === 'checkpoint' && !gp.checkpointHit && this.ball.grounded) {
       gp.checkpointHit = true;
-      this.respawnPos.set(gp.group.position.x, gp.group.position.y + this.ball.radius, gp.group.position.z + 1.2);
+      this.respawnPos.set(gp.group.position.x, this.course.surfaceY(gp, gp.group.position.z + 1.2) + this.ball.radius, gp.group.position.z + 1.2);
       this.bonusPoints += 250;
       this.audio.checkpoint();
       this.particles.burst(ballPos, 0x2fe0a8, 26, 4, 0.8, 3);
@@ -718,7 +718,10 @@ export class SkyBallGame {
     }
 
     if (this.phase === 'PLAYING') {
-      this.ui.updateHUD(this.currentScore(), Math.floor(this.distance), this.gemsRun, this.combo, objective, progress01, timerText);
+      const biNow = biomeIndexAt(this.distance);
+      const toNextBiome = Math.ceil(BIOME_LENGTH - (this.distance % BIOME_LENGTH));
+      const biomeText = `${BIOMES[biNow].name} · ${toNextBiome}m to ${BIOMES[(biNow + 1) % BIOMES.length].name}`;
+      this.ui.updateHUD(this.currentScore(), Math.floor(this.distance), this.gemsRun, this.combo, objective, progress01, timerText, biomeText);
     }
 
     this.cameraCtl.update(dt, ballPos, this.ball.vel.y, Math.max(this.boostAmount, boosting ? 0.8 : 0), false, this.elapsed);

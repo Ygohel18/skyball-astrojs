@@ -66,7 +66,7 @@ export class BallController {
         meshPos.x = p.group.position.x + rx;
         meshPos.z = p.group.position.z + rz;
       }
-      meshPos.y = p.group.position.y + this.radius;
+      meshPos.y = course.surfaceY(p, meshPos.z) + this.radius;
     }
 
     const onGround = this.grounded;
@@ -86,11 +86,21 @@ export class BallController {
       this.vel.x *= damp; this.vel.z *= damp;
     }
 
-    // Soft horizontal speed cap (boosts may exceed it briefly via events below).
+    // Slope physics: gravity pulls the ball down ramps (and fights it uphill).
+    // slopeRise > 0 means the track rises toward the front (-z): uphill.
+    let slopeRise = 0;
+    if (onGround && this.groundPlatform) {
+      const gp = this.groundPlatform;
+      slopeRise = (gp.yFront - gp.yBack) / gp.d;
+      this.vel.z += slopeRise * 24 * dt;
+    }
+
+    // Soft horizontal speed cap (boosts may exceed it; downhill flow raises the cap too).
     if (onGround && !slippery) {
+      const cap = MAX_GROUND_SPEED + Math.max(0, -slopeRise) * 38;
       const hs = Math.hypot(this.vel.x, this.vel.z);
-      if (hs > MAX_GROUND_SPEED) {
-        const s = MAX_GROUND_SPEED / hs;
+      if (hs > cap) {
+        const s = cap / hs;
         this.vel.x *= s; this.vel.z *= s;
       }
     }
@@ -126,22 +136,23 @@ export class BallController {
     const prevPlatform = this.groundPlatform;
     this.groundPlatform = null;
 
-    // Find the highest platform top we crossed this step.
+    // Find the highest track surface we crossed this step (ramps pitch, so the
+    // surface height depends on where along the segment the ball is).
     let best: Platform | null = null;
     let bestTop = -Infinity;
     for (const p of course.platforms) {
       if (!p.solid) continue;
-      const top = p.group.position.y;
-      if (top > feetY + 0.55 || top < this.prevFeetY - 0.45) continue;
-      if (this.vel.y > 6 && top < feetY) continue;
       const local = course.toLocal(p, meshPos, this.tmp);
       const rr = this.radius * 0.55;
-      if (Math.abs(local.x) <= p.w / 2 + rr && Math.abs(local.z) <= p.d / 2 + rr) {
-        if (top > bestTop) { bestTop = top; best = p; }
+      if (Math.abs(local.x) > p.w / 2 + rr || Math.abs(local.z) > p.d / 2 + rr + 0.3) continue;
+      const h = course.surfaceY(p, meshPos.z);
+      if (this.vel.y > 6 && h < feetY) continue;
+      if (feetY <= h + 0.5 && this.prevFeetY >= h - 0.55 && h > bestTop) {
+        bestTop = h; best = p;
       }
     }
 
-    if (best && this.vel.y <= 0.5 && feetY <= bestTop + 0.45 && prevFeetOrAbove(this.prevFeetY, bestTop)) {
+    if (best && this.vel.y <= 0.5) {
       meshPos.y = bestTop + this.radius;
       if (best.kind === 'bouncing') {
         this.vel.y = BOUNCE_VELOCITY;
@@ -173,6 +184,3 @@ export class BallController {
   }
 }
 
-function prevFeetOrAbove(prevFeet: number, top: number): boolean {
-  return prevFeet >= top - 0.6;
-}

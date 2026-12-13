@@ -58,10 +58,10 @@ export interface BiomeDef {
   sun: number;
 }
 
-export const BIOME_LENGTH = 800;
+export const BIOME_LENGTH = 450;
 
 export const BIOMES: BiomeDef[] = [
-  { name: 'Sky Fields', tagline: 'Roll through sunny sky fields', top: 0xf7fbff, trim: 0x63b8ff, fog: 0x9fd4ff, skyTop: 0x246bce, skyMid: 0x63b8ff, skyBot: 0xe8f6ff, sea: 0xdff2ff, sun: 0xfff2d8 },
+  { name: 'Sky Fields', tagline: 'Roll through sunny sky fields', top: 0xe2f7cf, trim: 0x63b8ff, fog: 0x9fd4ff, skyTop: 0x246bce, skyMid: 0x63b8ff, skyBot: 0xe8f6ff, sea: 0xdff2ff, sun: 0xfff2d8 },
   { name: 'Golden Dunes', tagline: 'Blazing tracks of the desert', top: 0xffe3ae, trim: 0xe8960c, fog: 0xffd9a0, skyTop: 0x2f6fd0, skyMid: 0xffb45e, skyBot: 0xffe6bd, sea: 0xf7d9a8, sun: 0xffe6b3 },
   { name: 'Frost Peaks', tagline: 'Icy slopes — mind the slides!', top: 0xffffff, trim: 0x7fd4ff, fog: 0xcfeaff, skyTop: 0x3d6fb8, skyMid: 0xa8d8ff, skyBot: 0xffffff, sea: 0xeef7ff, sun: 0xfff4e0 },
   { name: 'Jungle Canopy', tagline: 'Wild twists through the canopy', top: 0xf2ffe8, trim: 0x2f9e4f, fog: 0xa8e6bf, skyTop: 0x1f7a8c, skyMid: 0x63c8a8, skyBot: 0xdcffe8, sea: 0xaee8c8, sun: 0xeaffd8 },

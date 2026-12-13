@@ -207,6 +207,12 @@ button:focus-visible { outline: 3px solid var(--yellow); outline-offset: 2px; }
   background: rgba(20,36,61,.55); border: 2px solid rgba(255,255,255,.3);
   overflow: hidden;
 }
+.hud-biome {
+  background: rgba(20,36,61,.72); border: 2px solid rgba(255,255,255,.22);
+  border-radius: 999px; padding: 4px 13px;
+  font-size: 12px; font-weight: 800; letter-spacing: .4px; color: #cfe6ff;
+  text-shadow: 0 1px 4px rgba(10,30,70,.5);
+}
 #hud-progress-fill {
   height: 100%; width: 100%; transform-origin: left center; transform: scaleX(0);
   background: linear-gradient(90deg, #2fe0a8, #ffd84d);
