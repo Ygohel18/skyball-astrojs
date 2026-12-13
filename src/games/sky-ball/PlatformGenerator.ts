@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { CollectibleKind, PlatformKind } from './types';
+import { BIOMES, biomeIndexAt, type CollectibleKind, type PlatformKind } from './types';
 
 export interface Platform {
   kind: PlatformKind;
@@ -80,6 +80,8 @@ export class PlatformGenerator {
   private sinceObstacle = 0;
 
   private unitBox = new THREE.BoxGeometry(1, 1, 1);
+  private sphereGeo = new THREE.SphereGeometry(1, 10, 8);
+  private icosaGeo = new THREE.IcosahedronGeometry(1, 0);
   private coneGeo = new THREE.ConeGeometry(1, 1, 6);
   private cylGeo = new THREE.CylinderGeometry(1, 1, 1, 14);
   private gemGeo = new THREE.OctahedronGeometry(0.42);
@@ -113,6 +115,39 @@ export class PlatformGenerator {
     star: new THREE.MeshStandardMaterial({ color: 0xffd84d, emissive: 0xc78a00, roughness: 0.3, metalness: 0.55 }),
   };
 
+  private biomeMatCache = new Map<string, THREE.MeshStandardMaterial>();
+  private propMatCache = new Map<string, THREE.MeshStandardMaterial>();
+
+  private biomeTopMat(biomeIdx: number): THREE.MeshStandardMaterial {
+    const key = `top-${biomeIdx}`;
+    let m = this.biomeMatCache.get(key);
+    if (!m) {
+      m = new THREE.MeshStandardMaterial({ color: BIOMES[biomeIdx].top, roughness: 0.6 });
+      this.biomeMatCache.set(key, m);
+    }
+    return m;
+  }
+
+  private biomeTrimMat(biomeIdx: number): THREE.MeshStandardMaterial {
+    const key = `trim-${biomeIdx}`;
+    let m = this.biomeMatCache.get(key);
+    if (!m) {
+      m = new THREE.MeshStandardMaterial({ color: BIOMES[biomeIdx].trim, roughness: 0.5 });
+      this.biomeMatCache.set(key, m);
+    }
+    return m;
+  }
+
+  private propMat(color: number, emissive = 0): THREE.MeshStandardMaterial {
+    const key = `${color}-${emissive}`;
+    let m = this.propMatCache.get(key);
+    if (!m) {
+      m = new THREE.MeshStandardMaterial({ color, roughness: 0.85, flatShading: true, emissive, emissiveIntensity: emissive ? 0.9 : 0 });
+      this.propMatCache.set(key, m);
+    }
+    return m;
+  }
+
   constructor(scene: THREE.Scene) {
     scene.add(this.course);
   }
@@ -145,14 +180,15 @@ export class PlatformGenerator {
     return m;
   }
 
-  private makePlatform(opts: { kind: PlatformKind; x: number; topY: number; z: number; w: number; d: number; dist: number }): Platform {
+  private makePlatform(opts: { kind: PlatformKind; x: number; topY: number; z: number; w: number; d: number; dist: number; biomeIdx?: number; prevTopY?: number }): Platform {
     const { kind, x, topY, z, w, d } = opts;
+    const biomeIdx = opts.biomeIdx ?? biomeIndexAt(opts.dist);
     const group = new THREE.Group();
     group.position.set(x, topY, z);
 
     let fadeMat: THREE.MeshStandardMaterial | null = null;
-    let topMat: THREE.Material = this.mat.top;
-    let trimMat: THREE.Material = this.mat.trimBlue;
+    let topMat: THREE.Material = this.biomeTopMat(biomeIdx);
+    let trimMat: THREE.Material = this.biomeTrimMat(biomeIdx);
     if (kind === 'slippery') { topMat = this.mat.slippery; trimMat = this.mat.trimIce; }
     else if (kind === 'breakable') { topMat = this.mat.breakable; trimMat = this.mat.crack; }
     else if (kind === 'boost') { topMat = this.mat.boostTop; trimMat = this.mat.trimYellow; }
@@ -167,6 +203,21 @@ export class PlatformGenerator {
 
     group.add(this.box(topMat, w, 0.8, d, 0, -0.4, 0));
     group.add(this.box(trimMat, w + 0.16, 0.14, d + 0.16, 0, -0.87, 0));
+
+    // Slope wedge bridging the joint to the previous segment so the track reads continuous.
+    if (opts.prevTopY !== undefined) {
+      const dy = topY - opts.prevTopY;
+      if (Math.abs(dy) > 0.1) {
+        const wedge = this.box(topMat, w * 0.94, 0.8, 2.8, 0, -dy / 2 - 0.38, -d / 2 + 1.2);
+        wedge.rotation.x = Math.atan2(dy, 2.8);
+        group.add(wedge);
+      }
+    }
+
+    // Biome side prop on a mini floating islet beside the track.
+    if (kind !== 'checkpoint' && Math.random() < 0.34) {
+      this.addBiomeProp(group, biomeIdx, w, d);
+    }
 
     // Floating-island rock underside.
     if (kind !== 'boost') {
@@ -237,19 +288,94 @@ export class PlatformGenerator {
       kind, group, w, d, topY,
       baseX: x, baseZ: z, angle: 0, angleDelta: 0,
       delta: new THREE.Vector3(), phase: rand(0, Math.PI * 2),
-      speed: rand(0.7, 1.15), range: kind === 'moving' ? rand(1.6, 2.6) : rand(1.2, 2),
+      speed: rand(0.7, 1.15), range: kind === 'moving' ? rand(1.1, 1.9) : rand(1.2, 2),
       solid: true, stood: 0, broken: false, fallVel: 0, cycleT: rand(0, 1.5),
       checkpointHit: false, boostCooldown: 0, fadeMat, centerZ: z,
     };
   }
 
-  private pickKind(dist: number): PlatformKind {
+  /** Decorative biome prop on a mini islet floating beside the track. */
+  private addBiomeProp(group: THREE.Group, biomeIdx: number, w: number, d: number): void {
+    const side = Math.random() < 0.5 ? -1 : 1;
+    const px = side * (w / 2 + rand(1.2, 2.4));
+    const pz = rand(-d / 3, d / 3);
+    const base = new THREE.Group();
+    base.position.set(px, -1.15, pz);
+
+    const disc = new THREE.Mesh(this.cylGeo, this.propMat(biomeIdx === 1 ? 0xe8c48a : biomeIdx === 4 ? 0x4a4038 : 0x8a97a8));
+    disc.scale.set(rand(1.1, 1.7), 0.35, rand(1.1, 1.7));
+    disc.receiveShadow = true;
+    const rock = new THREE.Mesh(this.coneGeo, this.propMat(0x7d7468));
+    rock.scale.set(1.3, 1.8, 1.3);
+    rock.rotation.x = Math.PI;
+    rock.position.y = -1.0;
+    base.add(disc, rock);
+
+    const addMesh = (geo: THREE.BufferGeometry, mat: THREE.Material, sx: number, sy: number, sz: number, x: number, y: number, z: number, rx = 0) => {
+      const m = new THREE.Mesh(geo, mat);
+      m.scale.set(sx, sy, sz);
+      m.position.set(x, y, z);
+      m.rotation.x = rx;
+      m.castShadow = true;
+      base.add(m);
+      return m;
+    };
+
+    if (biomeIdx === 1) {
+      // Desert cactus.
+      const green = this.propMat(0x2f9e4f);
+      addMesh(this.cylGeo, green, 0.34, 1.7, 0.34, 0, 1.0, 0);
+      addMesh(this.sphereGeo, green, 0.34, 0.34, 0.34, 0, 1.85, 0);
+      addMesh(this.cylGeo, green, 0.2, 0.7, 0.2, 0.55, 1.15, 0);
+      addMesh(this.cylGeo, green, 0.2, 0.55, 0.2, -0.5, 0.95, 0);
+    } else if (biomeIdx === 2) {
+      // Snowy pine.
+      addMesh(this.cylGeo, this.propMat(0x7a5230), 0.22, 1.0, 0.22, 0, 0.6, 0);
+      addMesh(this.coneGeo, this.propMat(0x2e7d5b), 1.15, 1.7, 1.15, 0, 1.7, 0);
+      addMesh(this.coneGeo, this.propMat(0xffffff), 0.75, 1.25, 0.75, 0, 2.55, 0);
+    } else if (biomeIdx === 3) {
+      // Palm-ish jungle tree.
+      const trunk = addMesh(this.cylGeo, this.propMat(0x8a6238), 0.24, 2.0, 0.24, 0, 1.1, 0);
+      trunk.rotation.z = 0.22;
+      addMesh(this.coneGeo, this.propMat(0x2f9e4f), 1.5, 0.7, 1.5, 0.35, 2.3, 0, Math.PI);
+      addMesh(this.icosaGeo, this.propMat(0x3cb371), 0.75, 0.6, 0.75, -0.7, 0.35, 0.4);
+    } else if (biomeIdx === 4) {
+      // Volcanic rock + glowing crystal.
+      addMesh(this.coneGeo, this.propMat(0x3a3230), 0.9, 1.6, 0.9, 0, 0.8, 0);
+      const crystal = addMesh(this.gemGeo, this.propMat(0xff7a3c, 0xcc4400), 0.55, 1.5, 0.55, 0.55, 0.75, 0.2);
+      crystal.rotation.z = 0.35;
+    } else if (biomeIdx === 5) {
+      // Neon crystal cluster.
+      const c1 = addMesh(this.gemGeo, this.propMat(0x9d71ff, 0x5b2ee0), 0.7, 1.9, 0.7, 0, 1.0, 0);
+      c1.rotation.z = 0.18;
+      const c2 = addMesh(this.gemGeo, this.propMat(0x19e3ff, 0x0a7d99), 0.5, 1.3, 0.5, 0.65, 0.7, 0.25);
+      c2.rotation.z = -0.3;
+    } else {
+      // Meadow tree + bush.
+      addMesh(this.cylGeo, this.propMat(0x7a5230), 0.24, 1.3, 0.24, 0, 0.75, 0);
+      addMesh(this.icosaGeo, this.propMat(0x3cb371), 1.05, 1.25, 1.05, 0, 1.95, 0);
+      addMesh(this.icosaGeo, this.propMat(0x5cc86e), 0.5, 0.42, 0.5, 0.75, 0.35, 0.3);
+    }
+    group.add(base);
+  }
+
+  private pickKind(dist: number, biomeIdx = 0): PlatformKind {
     if (dist < 70) return 'standard';
     const pool: Array<[PlatformKind, number, number]> = [
-      ['standard', 30, 0], ['narrow', 13, 70], ['moving', 12, 180], ['bouncing', 7, 200],
-      ['breakable', 9, 250], ['disappearing', 8, 300], ['slippery', 8, 350], ['boost', 6, 400],
-      ['rotating', 8, 450],
+      ['standard', 34, 0], ['narrow', 10, 70], ['moving', 8, 180], ['bouncing', 6, 200],
+      ['breakable', 6, 250], ['disappearing', 5, 300], ['slippery', 6, 350], ['boost', 7, 400],
+      ['rotating', 6, 450],
     ];
+    // Each biome flavours the track sections it contains.
+    const bump = (k: PlatformKind, wgt: number) => {
+      const e = pool.find(([name]) => name === k);
+      if (e) e[1] = wgt;
+    };
+    if (biomeIdx === 1) { bump('bouncing', 12); bump('narrow', 16); } // desert: dunes + tight straights
+    else if (biomeIdx === 2) { bump('slippery', 22); bump('standard', 24); } // snow: ice slides
+    else if (biomeIdx === 3) { bump('rotating', 13); bump('moving', 14); } // jungle: twisting sections
+    else if (biomeIdx === 4) { bump('breakable', 15); bump('boost', 11); } // volcano: crumbly rock + launches
+    else if (biomeIdx === 5) { bump('disappearing', 13); bump('rotating', 12); } // neon: vanishing light tracks
     const available = pool.filter(([, , min]) => dist >= min);
     const total = available.reduce((s, [, wgt]) => s + wgt, 0);
     let r = Math.random() * total;
@@ -265,36 +391,40 @@ export class PlatformGenerator {
     const dist = -this.nextEdgeZ;
     const difficulty = clamp(dist / 1600, 0, 1);
     const isCheckpoint = dist >= this.nextCheckpointAt;
-    const kind: PlatformKind = isCheckpoint ? 'checkpoint' : this.pickKind(dist);
+    const biomeIdx = biomeIndexAt(dist);
+    const kind: PlatformKind = isCheckpoint ? 'checkpoint' : this.pickKind(dist, biomeIdx);
     if (isCheckpoint) this.nextCheckpointAt += rand(360, 460);
 
-    let w = THREE.MathUtils.lerp(5.4, 3.6, difficulty);
-    let d = THREE.MathUtils.lerp(5.6, 4.2, difficulty);
-    if (kind === 'narrow') { w *= 0.62; d *= 0.8; }
-    if (kind === 'checkpoint') { w = 6.8; d = 6.8; }
-    if (kind === 'rotating') { w = Math.max(w, 4.4); d = Math.max(d, 4.4); }
-    if (kind === 'boost') { w = Math.max(w, 4.2); d = Math.max(d, 5); }
+    // Continuous track: long segments joined end-to-end. Occasional small
+    // jump gaps only — the road never breaks into scattered islands.
+    let w = THREE.MathUtils.lerp(6.0, 4.8, difficulty);
+    let d = rand(8, 12);
+    if (kind === 'narrow') w = Math.max(3.2, w * 0.62);
+    if (kind === 'checkpoint') { w = 7.2; d = 9; }
+    if (kind === 'rotating') { w = Math.max(w, 5.4); d = Math.max(d, 9); }
+    if (kind === 'boost') { w = Math.max(w, 5.2); d = Math.max(d, 9); }
 
-    const gap = rand(2.0, 2.0 + 1.6 * difficulty + 0.9);
-    const maxShift = Math.min(1.5 + difficulty * 1.5, 1.1 + gap * 0.55);
-    let x = clamp(this.prevX + rand(-maxShift, maxShift), -6.5, 6.5);
+    const hasGap = dist > 250 && Math.random() < 0.1;
+    const gap = hasGap ? rand(2.2, 3.2) : 0;
+    const maxShift = gap > 0 ? rand(0.8, 1.6) : rand(0.4, 1.1);
+    let x = clamp(this.prevX + rand(-maxShift, maxShift) - this.prevX * 0.07, -6.5, 6.5);
     if (kind === 'checkpoint') x = clamp(this.prevX, -5, 5);
-    const topY = isCheckpoint
-      ? clamp(this.prevTopY + rand(-0.3, 0.3), -2.4, 4.5)
-      : clamp(this.prevTopY + rand(-1.15, 1.3), -2.4, 4.5);
+    const dy = isCheckpoint ? rand(-0.2, 0.2) : gap > 0 ? rand(-0.2, 0.35) : rand(-0.45, 0.5);
+    const topY = clamp(this.prevTopY + dy, -3, 6);
     const centerZ = this.nextEdgeZ - gap - d / 2;
+    const prevTopY = this.prevTopY;
 
-    const platform = this.makePlatform({ kind, x, topY, z: centerZ, w, d, dist });
+    const platform = this.makePlatform({ kind, x, topY, z: centerZ, w, d, dist, biomeIdx, prevTopY });
     this.platforms.push(platform);
     this.course.add(platform.group);
 
-    // Gem line above the platform, or a bonus arc over the gap.
+    // Gem line along the track, or a bonus arc over a jump gap.
     if (Math.random() < 0.55 && kind !== 'checkpoint') {
       const gx = clamp(rand(-1, 1) * (w / 2 - 0.7), -(w / 2 - 0.7), w / 2 - 0.7);
       for (let i = -1; i <= 1; i++) {
-        this.addCollectible(Math.random() < 0.12 ? 'purple' : 'blue', new THREE.Vector3(gx, 1.15, i * 1.25), platform.group);
+        this.addCollectible(Math.random() < 0.12 ? 'purple' : 'blue', new THREE.Vector3(gx, 1.15, i * 2.2), platform.group);
       }
-    } else if (dist > 120 && Math.random() < 0.4) {
+    } else if (dist > 120 && gap > 0 && Math.random() < 0.5) {
       const kind2: CollectibleKind = Math.random() < 0.3 ? 'star' : 'blue';
       for (let i = 0; i < 3; i++) {
         const t = (i + 1) / 4;
@@ -308,7 +438,7 @@ export class PlatformGenerator {
     // Obstacles from ~120 m out, never on special platforms.
     this.sinceObstacle++;
     const obstacleOk = ['standard', 'narrow', 'slippery'].includes(kind);
-    const chance = clamp(0.14 + difficulty * 0.22, 0.14, 0.38);
+    const chance = clamp(0.2 + difficulty * 0.2, 0.2, 0.42);
     if (dist > 120 && obstacleOk && this.sinceObstacle >= 2 && Math.random() < chance) {
       this.sinceObstacle = 0;
       this.addObstacle(platform);

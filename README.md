@@ -20,10 +20,17 @@ Live: https://skyball.crushcode.site
 | Gem Rush | Collect 30 gems within 60 seconds. |
 | Checkpoint | Reach each checkpoint flag before the clock runs out; falling returns you to the last flag. |
 
-Platforms include standard, narrow, moving, disappearing, bouncing, slippery, rotating,
-breakable, checkpoint and boost tiles. Obstacles include rotating bars, moving blocks,
-swinging hammers and barriers. Gems come in blue (1), purple (5) and golden stars (10),
-with combo multipliers for chained pickups.
+The course is one **continuous winding sky track** — long segments joined end-to-end
+(with slope wedges at the joints and only occasional small jump gaps). As you roll it
+cycles through six **biomes** every 800 m — Sky Fields, Golden Dunes, Frost Peaks,
+Jungle Canopy, Lava Ridge and Neon Night — each recoloring the sky, fog, cloud-sea,
+track and sunlight, adding its own side props (cacti, snowy pines, palms, crystals…)
+and favouring its own track sections (ice slides in the snow, crumbly rock in the
+volcano, twisting sections in the jungle, vanishing light-track in the neon night).
+Track sections include standard, narrow, moving, disappearing, bouncing, slippery,
+rotating, breakable, checkpoint and boost tiles. Obstacles include rotating bars,
+moving blocks, swinging hammers and barriers. Gems come in blue (1), purple (5) and
+golden stars (10), with combo multipliers for chained pickups.
 
 Progress (best scores, gem balance, unlocked ball skins, sound preferences) is stored
 locally in `localStorage` via `ProgressManager`, behind a small interface so a backend

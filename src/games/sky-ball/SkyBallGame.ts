@@ -7,7 +7,7 @@ import { InputManager } from './InputManager';
 import { ParticleManager } from './ParticleManager';
 import { PlatformGenerator } from './PlatformGenerator';
 import { ProgressManager } from './ProgressManager';
-import { SKINS, MODE_INFO, CHECKPOINT_START_TIME, CHECKPOINT_TIME_BONUS, GEM_RUSH_LIMIT, GEM_RUSH_TARGET, TIME_LIMIT, TIME_TARGET_DISTANCE, type GameMode, type GamePhase, type SkinDef } from './types';
+import { SKINS, MODE_INFO, BIOMES, biomeIndexAt, CHECKPOINT_START_TIME, CHECKPOINT_TIME_BONUS, GEM_RUSH_LIMIT, GEM_RUSH_TARGET, TIME_LIMIT, TIME_TARGET_DISTANCE, type GameMode, type GamePhase, type SkinDef } from './types';
 import { UIManager } from './UIManager';
 
 const START = new THREE.Vector3(0, 0.5, 6);
@@ -63,6 +63,10 @@ export class SkyBallGame {
   private skinMaterials = new Map<string, THREE.Material>();
 
   private skyDome: THREE.Mesh;
+  private skyUniforms: { top: { value: THREE.Color }; mid: { value: THREE.Color }; bot: { value: THREE.Color } } | null = null;
+  private hemi: THREE.HemisphereLight | null = null;
+  private currentBiome = 0;
+  private tmpColor = new THREE.Color();
   private sea: THREE.Mesh;
   private clouds: Decor[] = [];
   private islands: Decor[] = [];
@@ -89,6 +93,7 @@ export class SkyBallGame {
     this.camera.position.set(0, 8, 12);
 
     const hemi = new THREE.HemisphereLight(0xbfe3ff, 0xffe0b3, 0.85);
+    this.hemi = hemi;
     this.scene.add(hemi);
     this.sun = new THREE.DirectionalLight(0xfff2d8, 2.1);
     this.sun.castShadow = true;
@@ -158,6 +163,7 @@ export class SkyBallGame {
       fragmentShader: `varying vec3 vP; uniform vec3 top; uniform vec3 mid; uniform vec3 bot;
         void main(){ float h = normalize(vP).y; vec3 c = h > 0.12 ? mix(mid, top, smoothstep(0.12, 0.75, h)) : mix(bot, mid, smoothstep(-0.25, 0.12, h)); gl_FragColor = vec4(c, 1.0); }`,
     });
+    this.skyUniforms = mat.uniforms as unknown as typeof this.skyUniforms;
     const mesh = new THREE.Mesh(new THREE.SphereGeometry(320, 20, 14), mat);
     mesh.renderOrder = -10;
     mesh.frustumCulled = false;
@@ -256,9 +262,32 @@ export class SkyBallGame {
         }
       }
     }
-    // Gradual sky shift with distance: afternoon blue deepens slightly.
-    const t = Math.min(1, this.distance / 2500);
-    this.scene.fog!.color.setHex(0x9fd4ff).lerp(new THREE.Color(0x8fc0ff), t * 0.5);
+    // Biome ambience: sky, fog, cloud-sea and sunlight ease into the current biome.
+    const bi = biomeIndexAt(this.distance);
+    if (bi !== this.currentBiome) {
+      this.currentBiome = bi;
+      if (this.phase === 'PLAYING' && this.distance > 60) {
+        this.bonusPoints += 200;
+        this.ui.banner(BIOMES[bi].name, BIOMES[bi].tagline);
+        this.popupAt(ballPos, '+200', 'star');
+        this.audio.checkpoint();
+        this.particles.burst(ballPos, BIOMES[bi].trim, 26, 4, 0.8, 3);
+      }
+    }
+    const b = BIOMES[bi];
+    const k = 1 - Math.exp(-dt * 0.8);
+    this.scene.fog!.color.lerp(this.tmpColor.setHex(b.fog), k);
+    this.sun.color.lerp(this.tmpColor.setHex(b.sun), k);
+    (this.sea.material as THREE.MeshStandardMaterial).color.lerp(this.tmpColor.setHex(b.sea), k);
+    if (this.hemi) {
+      this.hemi.color.lerp(this.tmpColor.setHex(b.skyMid), k);
+      this.hemi.groundColor.lerp(this.tmpColor.setHex(b.sea), k);
+    }
+    if (this.skyUniforms) {
+      this.skyUniforms.top.value.lerp(this.tmpColor.setHex(b.skyTop), k);
+      this.skyUniforms.mid.value.lerp(this.tmpColor.setHex(b.skyMid), k);
+      this.skyUniforms.bot.value.lerp(this.tmpColor.setHex(b.skyBot), k);
+    }
   }
 
   private skinMaterial(def: SkinDef): THREE.Material {
@@ -382,6 +411,7 @@ export class SkyBallGame {
     this.banked = false;
     this.timerLeft = this.mode === 'time' ? TIME_LIMIT : this.mode === 'gems' ? GEM_RUSH_LIMIT : this.mode === 'checkpoint' ? CHECKPOINT_START_TIME : null;
     this.respawnPos.copy(START);
+    this.currentBiome = 0;
     this.cameraCtl.resetYaw();
     this.cameraCtl.snap(START);
   }
