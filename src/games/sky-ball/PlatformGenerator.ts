@@ -29,7 +29,7 @@ export interface Platform {
   centerZ: number;
 }
 
-export type ObstacleKind = 'bar' | 'block' | 'hammer' | 'barrier' | 'spikeball';
+export type ObstacleKind = 'bar' | 'block' | 'hammer' | 'barrier' | 'spikeball' | 'cone';
 
 export interface Obstacle {
   kind: ObstacleKind;
@@ -86,11 +86,11 @@ function canvasTexture(w: number, h: number, draw: (ctx: CanvasRenderingContext2
 function trackTopTexture(): THREE.CanvasTexture {
   const tex = canvasTexture(256, 256, (ctx) => {
     const base = ctx.createLinearGradient(0, 0, 256, 0);
-    base.addColorStop(0, '#efe6d8');
-    base.addColorStop(0.18, '#faf5ec');
-    base.addColorStop(0.5, '#fdfaf3');
-    base.addColorStop(0.82, '#faf5ec');
-    base.addColorStop(1, '#efe6d8');
+    base.addColorStop(0, '#f3e7cf');
+    base.addColorStop(0.18, '#faf3e3');
+    base.addColorStop(0.5, '#fffaf0');
+    base.addColorStop(0.82, '#faf3e3');
+    base.addColorStop(1, '#f3e7cf');
     ctx.fillStyle = base;
     ctx.fillRect(0, 0, 256, 256);
     for (let i = 0; i < 700; i++) {
@@ -105,10 +105,12 @@ function trackTopTexture(): THREE.CanvasTexture {
     edgeR.addColorStop(0, 'rgba(90,110,140,0.22)'); edgeR.addColorStop(1, 'rgba(90,110,140,0)');
     ctx.fillStyle = edgeR; ctx.fillRect(222, 0, 34, 256);
     // Tile seams across the track.
-    ctx.fillStyle = 'rgba(140,125,95,0.30)';
-    ctx.fillRect(0, 0, 256, 3);
-    ctx.fillStyle = 'rgba(140,125,95,0.12)';
+    ctx.fillStyle = 'rgba(140,125,95,0.38)';
+    ctx.fillRect(0, 0, 256, 4);
+    ctx.fillStyle = 'rgba(140,125,95,0.14)';
     ctx.fillRect(0, 128, 256, 2);
+    ctx.fillRect(85, 0, 2, 256);
+    ctx.fillRect(170, 0, 2, 256);
   });
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
@@ -284,8 +286,8 @@ export class PlatformGenerator {
     obstacleRed: new THREE.MeshStandardMaterial({ color: 0xff5a5a, roughness: 0.5 }),
     obstacleDark: new THREE.MeshStandardMaterial({ color: 0x33415e, roughness: 0.55, metalness: 0.2 }),
     obstacleMetal: new THREE.MeshStandardMaterial({ color: 0xb8c4d4, roughness: 0.35, metalness: 0.7 }),
-    gemBlue: new THREE.MeshPhysicalMaterial({ color: 0x3aa0ff, emissive: 0x1664c0, emissiveIntensity: 0.5, roughness: 0.12, metalness: 0.1, clearcoat: 1, flatShading: true, envMapIntensity: 1.4 }),
-    gemPurple: new THREE.MeshPhysicalMaterial({ color: 0xa34bff, emissive: 0x7a2fd0, emissiveIntensity: 0.7, roughness: 0.12, metalness: 0.1, clearcoat: 1, flatShading: true, envMapIntensity: 1.5 }),
+    gemBlue: new THREE.MeshPhysicalMaterial({ color: 0x3aa0ff, emissive: 0x1664c0, emissiveIntensity: 0.7, roughness: 0.12, metalness: 0.1, clearcoat: 1, flatShading: true, envMapIntensity: 1.4 }),
+    gemPurple: new THREE.MeshPhysicalMaterial({ color: 0xa34bff, emissive: 0x7a2fd0, emissiveIntensity: 0.95, roughness: 0.12, metalness: 0.1, clearcoat: 1, flatShading: true, envMapIntensity: 1.5 }),
     star: new THREE.MeshPhysicalMaterial({ color: 0xffc928, emissive: 0xc78a00, emissiveIntensity: 0.7, roughness: 0.25, metalness: 0.6, clearcoat: 1, envMapIntensity: 1.4 }),
     coin: new THREE.MeshPhysicalMaterial({ color: 0xffc93c, emissive: 0x7a5200, emissiveIntensity: 0.35, roughness: 0.28, metalness: 1, clearcoat: 0.6, envMapIntensity: 1.4 }),
   };
@@ -324,9 +326,11 @@ export class PlatformGenerator {
     const railMat = new THREE.MeshStandardMaterial({ color: 0x1685f9, roughness: 0.35, metalness: 0.15 });
     const glowMat = new THREE.MeshStandardMaterial({ color: 0x9be9ff, emissive: 0x31dfff, emissiveIntensity: 1.3, roughness: 0.3 });
     for (const s of [-1, 1]) {
-      const rail = new THREE.Mesh(new THREE.CylinderGeometry(0.19, 0.19, 400, 16), railMat);
-      rail.rotation.x = Math.PI / 2;
-      rail.position.set(s * (TRACK_WIDTH / 2 + 0.18), 0.06, 0);
+      const railGeo = new THREE.CylinderGeometry(0.2, 0.2, 400, 18);
+      railGeo.rotateX(Math.PI / 2);
+      railGeo.scale(1, 0.62, 1);
+      const rail = new THREE.Mesh(railGeo, railMat);
+      rail.position.set(s * (TRACK_WIDTH / 2 + 0.18), 0.1, 0);
       rail.castShadow = true;
       rail.receiveShadow = true;
       const glow = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.05, 400), glowMat);
@@ -440,9 +444,16 @@ export class PlatformGenerator {
       arch.castShadow = true;
       const glowArch = new THREE.Mesh(new THREE.TorusGeometry(w / 2 - 0.12, 0.07, 10, 36, Math.PI), this.archGlowMat);
       glowArch.position.set(0, 0.05, archZ);
-      const sign = new THREE.Mesh(new THREE.PlaneGeometry(3.1, 1.0), this.signMat);
-      sign.position.set(0, w / 2 + 0.32, archZ);
+      const sign = new THREE.Mesh(new THREE.PlaneGeometry(3.7, 1.18), this.signMat);
+      sign.position.set(0, w / 2 + 0.48, archZ);
       group.add(arch, glowArch, sign);
+      for (let i = 0; i <= 10; i++) {
+        const a = (i / 10) * Math.PI;
+        const bulb = new THREE.Mesh(this.sphereGeo, i % 2 ? this.archGlowMat : this.archMat);
+        bulb.scale.setScalar(0.1);
+        bulb.position.set(Math.cos(a) * (w / 2 + 0.15), Math.sin(a) * (w / 2 + 0.15) + 0.05, archZ);
+        group.add(bulb);
+      }
       for (const s of [-1, 1]) {
         const pole = new THREE.Mesh(this.cylGeo, this.propMat(0x8a6238));
         pole.scale.set(0.07, 2.6, 0.07);
@@ -517,6 +528,52 @@ export class PlatformGenerator {
     return this.propRockMatCache;
   }
 
+  private texMatCache = new Map<string, THREE.MeshStandardMaterial>();
+
+  private leafTexMat(pink = false): THREE.MeshStandardMaterial {
+    const key = pink ? 'leafpink' : 'leaf';
+    let m = this.texMatCache.get(key);
+    if (!m) {
+      const tex = canvasTexture(256, 256, (ctx, w, h) => {
+        ctx.fillStyle = pink ? '#e87fa8' : '#2e8f47'; ctx.fillRect(0, 0, w, h);
+        const shades = pink ? ['#f7a8c9', '#f28bb4', '#ffd3e6', '#e05b96'] : ['#57c84e', '#1f7a3c', '#8fe08a', '#2f9e4f', '#7bd88a'];
+        for (let i = 0; i < 650; i++) {
+          ctx.fillStyle = shades[Math.floor(Math.random() * shades.length)];
+          ctx.globalAlpha = 0.5 + Math.random() * 0.5;
+          ctx.beginPath();
+          ctx.ellipse(Math.random() * w, Math.random() * h, 3 + Math.random() * 7, 2 + Math.random() * 4, Math.random() * 3, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.globalAlpha = 1;
+      });
+      tex.wrapS = THREE.RepeatWrapping; tex.wrapT = THREE.RepeatWrapping;
+      m = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.85 });
+      this.texMatCache.set(key, m);
+    }
+    return m;
+  }
+
+  private barkTexMat(): THREE.MeshStandardMaterial {
+    let m = this.texMatCache.get('bark');
+    if (!m) {
+      const tex = canvasTexture(128, 256, (ctx, w, h) => {
+        ctx.fillStyle = '#7a5230'; ctx.fillRect(0, 0, w, h);
+        for (let i = 0; i < 90; i++) {
+          ctx.strokeStyle = Math.random() < 0.5 ? 'rgba(52,32,14,0.55)' : 'rgba(170,120,70,0.5)';
+          ctx.lineWidth = 1 + Math.random() * 3;
+          const x = Math.random() * w;
+          ctx.beginPath(); ctx.moveTo(x, 0);
+          ctx.bezierCurveTo(x + 6, h * 0.33, x - 6, h * 0.66, x + 3, h);
+          ctx.stroke();
+        }
+      });
+      tex.wrapS = THREE.RepeatWrapping; tex.wrapT = THREE.RepeatWrapping;
+      m = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.95 });
+      this.texMatCache.set('bark', m);
+    }
+    return m;
+  }
+
   /** Detailed smooth mini-island prop beside the track (no low-poly cones/icosahedra). */
   private addBiomeProp(group: THREE.Group, biomeIdx: number, w: number, d: number): void {
     const side = Math.random() < 0.5 ? -1 : 1;
@@ -542,17 +599,16 @@ export class PlatformGenerator {
       parent.add(m);
       return m;
     };
-    const trunkMat = this.propMat(0x7a5230);
+    const trunkMat = this.barkTexMat();
     const makeTree = (x: number, z: number, s: number, pink = false) => {
       const t = new THREE.Group();
       t.position.set(x, 0.45, z);
       t.scale.setScalar(s);
       base.add(t);
       mesh(new THREE.CylinderGeometry(0.09, 0.17, 1.25, 10), trunkMat, 0, 0.62, 0, t);
-      const greens = [0x2f9e4f, 0x3cb371, 0x57c84e, 0x1f8a4c];
       const blobs: Array<[number, number, number, number]> = [[0, 1.6, 0, 0.8], [0.55, 1.25, 0.2, 0.54], [-0.5, 1.32, -0.16, 0.58], [0.06, 2.0, -0.1, 0.52]];
       for (const [bx, by, bz, br] of blobs) {
-        mesh(new THREE.SphereGeometry(br, 18, 14), this.propMat(pink ? 0xf7a8c9 : greens[Math.floor(Math.random() * greens.length)]), bx, by, bz, t);
+        mesh(new THREE.SphereGeometry(br, 18, 14), this.leafTexMat(pink), bx, by, bz, t);
       }
       return t;
     };
@@ -767,7 +823,7 @@ export class PlatformGenerator {
   }
 
   private addObstacle(platform: Platform): void {
-    const kinds: ObstacleKind[] = ['bar', 'block', 'barrier', 'hammer', 'spikeball', 'spikeball'];
+    const kinds: ObstacleKind[] = ['bar', 'block', 'barrier', 'hammer', 'spikeball', 'cone'];
     const kind = kinds[Math.floor(Math.random() * kinds.length)];
     const pivot = new THREE.Group();
     let head: THREE.Object3D | null = null;
@@ -830,6 +886,20 @@ export class PlatformGenerator {
       platform.group.add(pivot);
       head = hammerHead;
       this.obstacles.push({ kind, platform, pivot, head, speed: rand(1.4, 2.1), phase: rand(0, 6.28), range: 0.95, len: 0, localZ });
+    } else if (kind === 'cone') {
+      // Traffic cone: glossy orange cone with white band — jump it or dodge it.
+      const orange = new THREE.MeshPhysicalMaterial({ color: 0xff7a1e, roughness: 0.35, clearcoat: 0.7 });
+      const baseBox = this.box(this.propMat(0xd85f0e), 0.72, 0.1, 0.72, 0, 0.05, 0);
+      const coneMesh = new THREE.Mesh(new THREE.ConeGeometry(0.42, 1.0, 22), orange);
+      coneMesh.position.set(0, 0.6, 0);
+      coneMesh.castShadow = true;
+      const band = new THREE.Mesh(new THREE.CylinderGeometry(0.27, 0.33, 0.24, 22), this.propMat(0xffffff));
+      band.position.set(0, 0.62, 0);
+      band.castShadow = true;
+      pivot.add(baseBox, coneMesh, band);
+      pivot.position.set(rand(-1.5, 1.5), 0, localZ);
+      platform.group.add(pivot);
+      this.obstacles.push({ kind, platform, pivot, head: coneMesh, speed: 0, phase: 0, range: 0, len: 0, localZ });
     } else {
       // Spiky ball: a smooth purple hazard ball with gold spikes sweeping side to side.
       const ballG = new THREE.Group();
@@ -999,6 +1069,11 @@ export class PlatformGenerator {
         const wall = o.pivot.children[0];
         if (relY < 1.9 && Math.abs(local.z - o.localZ) < 0.75 && Math.abs(local.x - wall.position.x) < wall.scale.x / 2 + 0.45) {
           knock.set(0, 2.4, 6);
+          hit = true;
+        }
+      } else if (o.kind === 'cone') {
+        if (relY < 1.35 && Math.abs(local.x - o.pivot.position.x) < 0.62 && Math.abs(local.z - o.localZ) < 0.62) {
+          knock.set(Math.sign(local.x - o.pivot.position.x || 1) * 4, 5, -2);
           hit = true;
         }
       } else if (o.kind === 'spikeball') {

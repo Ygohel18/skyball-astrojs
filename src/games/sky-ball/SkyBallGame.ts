@@ -1,5 +1,9 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { SMAAPass } from 'three/addons/postprocessing/SMAAPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { AudioManager } from './AudioManager';
 import { BallController, type BallEvents } from './BallController';
 import { CameraController } from './CameraController';
@@ -17,6 +21,9 @@ interface Decor { group: THREE.Group; baseX: number; drift: number; phase: numbe
 
 export class SkyBallGame {
   private renderer: THREE.WebGLRenderer;
+  private composer: EffectComposer | null = null;
+  private smaapass: SMAAPass | null = null;
+  private useComposer = true;
   private scene = new THREE.Scene();
   private camera: THREE.PerspectiveCamera;
   private sun: THREE.DirectionalLight;
@@ -96,7 +103,7 @@ export class SkyBallGame {
     container.appendChild(this.renderer.domElement);
 
     this.scene.background = new THREE.Color(0x63b8ff);
-    this.scene.fog = new THREE.Fog(0x9fd4ff, 55, 170);
+    this.scene.fog = new THREE.Fog(0x9fd4ff, 70, 230);
 
     const pmrem = new THREE.PMREMGenerator(this.renderer);
     this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
@@ -104,6 +111,16 @@ export class SkyBallGame {
 
     this.camera = new THREE.PerspectiveCamera(58, 1, 0.1, 500);
     this.camera.position.set(0, 8, 12);
+
+    // AA pipeline (max quality default): 4x MSAA render target + SMAA post pass.
+    {
+      const rt = new THREE.WebGLRenderTarget(2, 2, { samples: 4, type: THREE.HalfFloatType });
+      this.composer = new EffectComposer(this.renderer, rt);
+      this.composer.addPass(new RenderPass(this.scene, this.camera));
+      this.smaapass = new SMAAPass();
+      this.composer.addPass(this.smaapass);
+      this.composer.addPass(new OutputPass());
+    }
 
     const hemi = new THREE.HemisphereLight(0xbfe3ff, 0xffe0b3, 1.0);
     this.hemi = hemi;
@@ -188,6 +205,20 @@ export class SkyBallGame {
     });
     this.skyUniforms = mat.uniforms as unknown as typeof this.skyUniforms;
     const mesh = new THREE.Mesh(new THREE.SphereGeometry(320, 20, 14), mat);
+    // Soft sun glow high ahead-left, parented to the dome so it follows the ball.
+    const sunTex = this.ballCanvasTexture((ctx, w, h) => {
+      const g = ctx.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, w / 2);
+      g.addColorStop(0, 'rgba(255,255,240,1)');
+      g.addColorStop(0.25, 'rgba(255,244,190,0.75)');
+      g.addColorStop(0.6, 'rgba(255,230,160,0.22)');
+      g.addColorStop(1, 'rgba(255,230,160,0)');
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, w, h);
+    });
+    const sunGlow = new THREE.Sprite(new THREE.SpriteMaterial({ map: sunTex, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }));
+    sunGlow.scale.set(120, 120, 1);
+    sunGlow.position.set(-85, 70, -210);
+    mesh.add(sunGlow);
     mesh.renderOrder = -10;
     mesh.frustumCulled = false;
     return mesh;
@@ -219,7 +250,20 @@ export class SkyBallGame {
   }
 
   private buildEnvironment(): void {
-    const cloudMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, transparent: true, opacity: 0.97, emissive: 0xffffff, emissiveIntensity: 0.25 });
+    const cloudMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, transparent: true, opacity: 0.97, emissive: 0xffffff, emissiveIntensity: 0.3 });
+    const cloudSpriteMat = new THREE.SpriteMaterial({ map: this.ballCanvasTexture((ctx, w, h) => {
+      ctx.clearRect(0, 0, w, h);
+      for (let i = 0; i < 26; i++) {
+        const x = w * 0.5 + (Math.random() - 0.5) * w * 0.62;
+        const y = h * 0.55 + (Math.random() - 0.5) * h * 0.3;
+        const r = 14 + Math.random() * 34;
+        const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+        g.addColorStop(0, 'rgba(255,255,255,0.75)');
+        g.addColorStop(1, 'rgba(255,255,255,0)');
+        ctx.fillStyle = g;
+        ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+      }
+    }), transparent: true, opacity: 0.85, depthWrite: false });
     const puffGeo = new THREE.SphereGeometry(1, 24, 18);
     for (let i = 0; i < 34; i++) {
       const g = new THREE.Group();
@@ -229,6 +273,12 @@ export class SkyBallGame {
         puff.position.set(j * 1.35 - n * 0.68 + randN(-0.6, 0.6), randN(-0.5, 1.0), randN(-1.2, 1.2));
         puff.scale.set(randN(1.5, 3.0), randN(1.15, 1.9), randN(1.4, 2.2));
         g.add(puff);
+      }
+      for (let s = 0; s < 2; s++) {
+        const spr = new THREE.Sprite(cloudSpriteMat);
+        spr.scale.set(randN(8, 13), randN(3.5, 5.5), 1);
+        spr.position.set(randN(-3, 3), randN(-0.5, 1), randN(-1, 1));
+        g.add(spr);
       }
       const sideSign = Math.random() < 0.5 ? -1 : 1;
       const low = i % 2 === 0;
@@ -240,7 +290,7 @@ export class SkyBallGame {
     }
 
     // --- Detailed floating islands (smooth geometry + canvas textures, no flat shading) ---
-    const envTex = (kind: 'grass' | 'rock' | 'water') => {
+    const envTex = (kind: 'grass' | 'rock' | 'water' | 'leaf' | 'leafpink' | 'bark' | 'mountain' | 'cloud') => {
       const tex = this.ballCanvasTexture((ctx, w, h) => {
         if (kind === 'grass') {
           ctx.fillStyle = '#58b84e'; ctx.fillRect(0, 0, w, h);
@@ -263,6 +313,50 @@ export class SkyBallGame {
             const y = Math.random() * h;
             ctx.moveTo(0, y); ctx.bezierCurveTo(w * 0.3, y + 8, w * 0.6, y - 8, w, y + 4); ctx.stroke();
           }
+        } else if (kind === 'leaf' || kind === 'leafpink') {
+          const pink = kind === 'leafpink';
+          ctx.fillStyle = pink ? '#e87fa8' : '#2e8f47'; ctx.fillRect(0, 0, w, h);
+          const shades = pink ? ['#f7a8c9', '#f28bb4', '#ffd3e6', '#e05b96'] : ['#57c84e', '#1f7a3c', '#8fe08a', '#2f9e4f', '#7bd88a'];
+          for (let i = 0; i < 650; i++) {
+            ctx.fillStyle = shades[Math.floor(Math.random() * shades.length)];
+            ctx.globalAlpha = 0.5 + Math.random() * 0.5;
+            ctx.beginPath();
+            ctx.ellipse(Math.random() * w, Math.random() * h, 3 + Math.random() * 7, 2 + Math.random() * 4, Math.random() * 3, 0, Math.PI * 2);
+            ctx.fill();
+          }
+          ctx.globalAlpha = 1;
+        } else if (kind === 'bark') {
+          ctx.fillStyle = '#7a5230'; ctx.fillRect(0, 0, w, h);
+          for (let i = 0; i < 90; i++) {
+            ctx.strokeStyle = Math.random() < 0.5 ? 'rgba(52,32,14,0.55)' : 'rgba(170,120,70,0.5)';
+            ctx.lineWidth = 1 + Math.random() * 3;
+            const x = Math.random() * w;
+            ctx.beginPath(); ctx.moveTo(x, 0);
+            ctx.bezierCurveTo(x + 6, h * 0.33, x - 6, h * 0.66, x + 3, h);
+            ctx.stroke();
+          }
+        } else if (kind === 'mountain') {
+          const g = ctx.createLinearGradient(0, 0, 0, h);
+          g.addColorStop(0, '#f4faff'); g.addColorStop(0.35, '#c3d9ef'); g.addColorStop(0.7, '#8fb0d4'); g.addColorStop(1, '#6d87ad');
+          ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
+          for (let i = 0; i < 120; i++) {
+            ctx.strokeStyle = `rgba(70,95,130,${0.12 + Math.random() * 0.22})`;
+            ctx.lineWidth = 1 + Math.random() * 3;
+            const x = Math.random() * w;
+            ctx.beginPath(); ctx.moveTo(x, Math.random() * h * 0.4); ctx.lineTo(x + (Math.random() - 0.5) * 8, h); ctx.stroke();
+          }
+        } else if (kind === 'cloud') {
+          ctx.clearRect(0, 0, w, h);
+          for (let i = 0; i < 26; i++) {
+            const x = w * 0.5 + (Math.random() - 0.5) * w * 0.62;
+            const y = h * 0.55 + (Math.random() - 0.5) * h * 0.3;
+            const r = 14 + Math.random() * 34;
+            const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+            g.addColorStop(0, 'rgba(255,255,255,0.75)');
+            g.addColorStop(1, 'rgba(255,255,255,0)');
+            ctx.fillStyle = g;
+            ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+          }
         } else {
           ctx.clearRect(0, 0, w, h);
           for (let i = 0; i < 46; i++) {
@@ -283,9 +377,10 @@ export class SkyBallGame {
     const grassMat = new THREE.MeshStandardMaterial({ map: envTex('grass'), roughness: 0.9 });
     const rockMat = new THREE.MeshStandardMaterial({ map: envTex('rock'), roughness: 0.95 });
     const waterMat = new THREE.MeshBasicMaterial({ map: this.waterTex, transparent: true, opacity: 0.85, side: THREE.DoubleSide, depthWrite: false });
-    const trunkMat = new THREE.MeshStandardMaterial({ color: 0x7a5230, roughness: 0.95 });
-    const leafMats = [0x2f9e4f, 0x3cb371, 0x57c84e, 0x1f8a4c].map((c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.85 }));
-    const cherryMat = new THREE.MeshStandardMaterial({ color: 0xf7a8c9, roughness: 0.85 });
+    const trunkMat = new THREE.MeshStandardMaterial({ map: envTex('bark'), roughness: 0.95 });
+    const leafTexMat = new THREE.MeshStandardMaterial({ map: envTex('leaf'), roughness: 0.85 });
+    const leafTexMatB = new THREE.MeshStandardMaterial({ map: envTex('leaf'), color: 0xcfffc4, roughness: 0.85 });
+    const cherryMat = new THREE.MeshStandardMaterial({ map: envTex('leafpink'), roughness: 0.85 });
     const stoneMat = new THREE.MeshStandardMaterial({ color: 0xd6dce8, roughness: 0.7 });
     const roofMat = new THREE.MeshStandardMaterial({ color: 0x8a6fd6, roughness: 0.6 });
 
@@ -298,7 +393,7 @@ export class SkyBallGame {
       t.add(trunk);
       const blobs: Array<[number, number, number, number]> = [[0, 1.55, 0, 0.78], [0.52, 1.2, 0.18, 0.52], [-0.48, 1.28, -0.14, 0.56], [0.05, 1.95, -0.1, 0.5]];
       for (const [bx, by, bz, br] of blobs) {
-        const b = new THREE.Mesh(new THREE.SphereGeometry(br, 18, 14), pink ? cherryMat : leafMats[Math.floor(Math.random() * leafMats.length)]);
+        const b = new THREE.Mesh(new THREE.SphereGeometry(br, 18, 14), pink ? cherryMat : (Math.random() < 0.5 ? leafTexMat : leafTexMatB));
         b.position.set(bx, by, bz);
         b.castShadow = true;
         t.add(b);
@@ -315,19 +410,29 @@ export class SkyBallGame {
       grass.position.y = 0.12;
       grass.receiveShadow = true;
       g.add(cliff, grass);
-      // Rock strata rings around the cliff body.
-      for (const [ry, rr] of [[-0.3, R * 0.78], [-0.85, R * 0.52]] as const) {
-        const strata = new THREE.Mesh(new THREE.TorusGeometry(rr, R * 0.07, 8, 24), rockMat);
-        strata.rotation.x = Math.PI / 2;
-        strata.position.y = ry * R;
-        g.add(strata);
-      }
       // Waterfall spilling off one edge into the clouds.
       const wa = randN(-0.9, 0.9);
       const fall = new THREE.Mesh(new THREE.PlaneGeometry(R * 0.52, R * 1.05), waterMat);
       fall.position.set(Math.sin(wa) * R * 0.92, -R * 0.42, Math.cos(wa) * R * 0.92);
       fall.rotation.y = wa;
       g.add(fall);
+      const foam = new THREE.Mesh(new THREE.CircleGeometry(R * 0.34, 18), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.45, depthWrite: false }));
+      foam.rotation.x = -Math.PI / 2;
+      foam.position.set(Math.sin(wa) * R * 1.05, -R * 0.98, Math.cos(wa) * R * 1.05);
+      g.add(foam);
+      // Bushes + flower dots on every island top.
+      for (let bi = 0; bi < 3; bi++) {
+        const bush = new THREE.Mesh(new THREE.SphereGeometry(randN(0.35, 0.55), 16, 12), bi === 2 ? cherryMat : leafTexMat);
+        bush.position.set(randN(-R * 0.7, R * 0.7), 0.55, randN(-R * 0.7, R * 0.7));
+        bush.scale.y = 0.7;
+        bush.castShadow = true;
+        g.add(bush);
+      }
+      for (let fi = 0; fi < 6; fi++) {
+        const fl = new THREE.Mesh(new THREE.SphereGeometry(0.09, 8, 8), new THREE.MeshStandardMaterial({ color: [0xffffff, 0xffd84d, 0xf472b6][fi % 3], roughness: 0.6 }));
+        fl.position.set(randN(-R * 0.75, R * 0.75), 0.48, randN(-R * 0.75, R * 0.75));
+        g.add(fl);
+      }
       if (variant === 1) {
         // Castle keep with towers.
         const keep = new THREE.Mesh(new THREE.BoxGeometry(1.7, 1.6, 1.3), stoneMat);
@@ -412,7 +517,7 @@ export class SkyBallGame {
       for (let vi = 0; vi < pos.count; vi++) {
         const x = pos.getX(vi), y = pos.getY(vi), z = pos.getZ(vi);
         const ang = Math.atan2(z, x);
-        const f = 1 + 0.14 * Math.sin(ang * 3 + y * 0.32 + seed) + 0.09 * Math.sin(ang * 7 - y * 0.45 + seed * 2) + 0.05 * Math.sin(ang * 13 + seed);
+        const f = 1 + 0.2 * Math.sin(ang * 3 + y * 0.32 + seed) + 0.12 * Math.sin(ang * 7 - y * 0.45 + seed * 2) + 0.06 * Math.sin(ang * 13 + seed);
         pos.setX(vi, x * f);
         pos.setZ(vi, z * f);
       }
@@ -423,7 +528,7 @@ export class SkyBallGame {
       const g = new THREE.Group();
       const h = randN(26, 44);
       const r = randN(13, 22);
-      const peak = new THREE.Mesh(displaceCone(new THREE.ConeGeometry(r, h, 40, 7), i * 1.7), rockMat);
+      const peak = new THREE.Mesh(displaceCone(new THREE.ConeGeometry(r, h, 40, 7), i * 1.7), new THREE.MeshStandardMaterial({ map: envTex('mountain'), roughness: 1 }));
       peak.position.y = h / 2;
       const snow = new THREE.Mesh(displaceCone(new THREE.ConeGeometry(r * 0.42, h * 0.32, 40, 3), i * 1.7 + 0.5), snowMat);
       snow.position.y = h - h * 0.16;
@@ -560,6 +665,7 @@ export class SkyBallGame {
     const tex = new THREE.CanvasTexture(c);
     tex.colorSpace = THREE.SRGBColorSpace;
     tex.wrapS = THREE.RepeatWrapping;
+    tex.anisotropy = 8;
     return tex;
   }
 
@@ -703,6 +809,9 @@ export class SkyBallGame {
 
   private applyGraphics(quality: GraphicsQuality): void {
     const dpr = window.devicePixelRatio || 1;
+    // AA: High = MSAA 4x RT + SMAA pass; Medium = MSAA RT only; Low = direct render (canvas MSAA).
+    this.useComposer = quality !== 'low';
+    if (this.smaapass) this.smaapass.enabled = quality === 'high';
     if (quality === 'low') {
       this.renderer.setPixelRatio(1);
       this.renderer.shadowMap.enabled = false;
@@ -912,6 +1021,10 @@ export class SkyBallGame {
     this.renderer.setSize(w, h);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
+    if (this.composer) {
+      this.composer.setPixelRatio(this.renderer.getPixelRatio());
+      this.composer.setSize(w, h);
+    }
   };
 
   // ---- game flow ----
@@ -1100,7 +1213,8 @@ export class SkyBallGame {
       this.applySquash(dt);
     }
 
-    this.renderer.render(this.scene, this.camera);
+    if (this.useComposer && this.composer) this.composer.render();
+    else this.renderer.render(this.scene, this.camera);
     if (this.firstFrame) this.firstFrame = false;
   };
 
