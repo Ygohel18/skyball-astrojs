@@ -4,6 +4,7 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { SMAAPass } from 'three/addons/postprocessing/SMAAPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { AssetFactory } from './AssetFactory';
 import { AudioManager } from './AudioManager';
 import { BallController, type BallEvents } from './BallController';
 import { CameraController } from './CameraController';
@@ -32,6 +33,7 @@ export class SkyBallGame {
   private audio = new AudioManager();
   private input: InputManager;
   private ui = new UIManager();
+  private assets = new AssetFactory();
   private course: PlatformGenerator;
   private particles: ParticleManager;
   private cameraCtl: CameraController;
@@ -168,7 +170,7 @@ export class SkyBallGame {
     this.podium.position.set(START.x, 0, START.z);
     this.scene.add(this.podium);
 
-    this.course = new PlatformGenerator(this.scene);
+    this.course = new PlatformGenerator(this.scene, this.assets);
     this.particles = new ParticleManager(this.scene);
     this.cameraCtl = new CameraController(this.camera, container);
     this.input = new InputManager(container);
@@ -384,127 +386,43 @@ export class SkyBallGame {
     const stoneMat = new THREE.MeshStandardMaterial({ color: 0xd6dce8, roughness: 0.7 });
     const roofMat = new THREE.MeshStandardMaterial({ color: 0x8a6fd6, roughness: 0.6 });
 
-    const makeTree = (parent: THREE.Group, x: number, z: number, s: number, pink = false) => {
-      const t = new THREE.Group();
-      t.position.set(x, 0.45, z);
-      t.scale.setScalar(s);
-      const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.16, 1.2, 10), trunkMat);
-      trunk.position.y = 0.6; trunk.castShadow = true;
-      t.add(trunk);
-      const blobs: Array<[number, number, number, number]> = [[0, 1.55, 0, 0.78], [0.52, 1.2, 0.18, 0.52], [-0.48, 1.28, -0.14, 0.56], [0.05, 1.95, -0.1, 0.5]];
-      for (const [bx, by, bz, br] of blobs) {
-        const b = new THREE.Mesh(new THREE.SphereGeometry(br, 18, 14), pink ? cherryMat : (Math.random() < 0.5 ? leafTexMat : leafTexMatB));
-        b.position.set(bx, by, bz);
-        b.castShadow = true;
-        t.add(b);
-      }
+        const makeTree = (parent: THREE.Group, x: number, z: number, s: number, variant: 'oak' | 'cherry' | 'autumn' | 'pine' = 'oak') => {
+      const t = this.assets.buildTree(variant, s);
+      t.position.set(x, 0.42, z);
       parent.add(t);
     };
 
     const makeIsland = (variant: number) => {
-      const g = new THREE.Group();
-      const R = randN(3.2, 5.2);
-      const cliff = new THREE.Mesh(new THREE.CylinderGeometry(R, R * 0.16, R * 0.95, 22), rockMat);
-      cliff.position.y = -R * 0.48;
-      const grass = new THREE.Mesh(new THREE.CylinderGeometry(R * 1.06, R * 0.92, 0.55, 22), grassMat);
-      grass.position.y = 0.12;
-      grass.receiveShadow = true;
-      g.add(cliff, grass);
-      // Waterfall spilling off one edge into the clouds.
-      const wa = randN(-0.9, 0.9);
-      const fall = new THREE.Mesh(new THREE.PlaneGeometry(R * 0.52, R * 1.05), waterMat);
-      fall.position.set(Math.sin(wa) * R * 0.92, -R * 0.42, Math.cos(wa) * R * 0.92);
-      fall.rotation.y = wa;
-      g.add(fall);
-      const foam = new THREE.Mesh(new THREE.CircleGeometry(R * 0.34, 18), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.45, depthWrite: false }));
-      foam.rotation.x = -Math.PI / 2;
-      foam.position.set(Math.sin(wa) * R * 1.05, -R * 0.98, Math.cos(wa) * R * 1.05);
-      g.add(foam);
-      // Bushes + flower dots on every island top.
-      for (let bi = 0; bi < 3; bi++) {
-        const bush = new THREE.Mesh(new THREE.SphereGeometry(randN(0.35, 0.55), 16, 12), bi === 2 ? cherryMat : leafTexMat);
-        bush.position.set(randN(-R * 0.7, R * 0.7), 0.55, randN(-R * 0.7, R * 0.7));
-        bush.scale.y = 0.7;
-        bush.castShadow = true;
-        g.add(bush);
-      }
-      for (let fi = 0; fi < 6; fi++) {
-        const fl = new THREE.Mesh(new THREE.SphereGeometry(0.09, 8, 8), new THREE.MeshStandardMaterial({ color: [0xffffff, 0xffd84d, 0xf472b6][fi % 3], roughness: 0.6 }));
-        fl.position.set(randN(-R * 0.75, R * 0.75), 0.48, randN(-R * 0.75, R * 0.75));
-        g.add(fl);
-      }
+      const R = randN(3.4, 5.4);
+      const g = this.assets.buildIslandBase(R, variant !== 2, variant + 2);
+      const onTop = (obj: THREE.Object3D, x: number, z: number, y = 0.42) => { obj.position.set(x, y, z); g.add(obj); };
       if (variant === 1) {
-        // Castle keep with towers.
-        const keep = new THREE.Mesh(new THREE.BoxGeometry(1.7, 1.6, 1.3), stoneMat);
-        keep.position.y = 1.2; keep.castShadow = true;
-        g.add(keep);
-        for (const [tx, tz] of [[-0.95, 0.5], [0.95, 0.5], [-0.95, -0.5], [0.95, -0.5]] as const) {
-          const tower = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.38, 2.4, 14), stoneMat);
-          tower.position.set(tx, 1.55, tz); tower.castShadow = true;
-          const roof = new THREE.Mesh(new THREE.ConeGeometry(0.52, 0.9, 14), roofMat);
-          roof.position.set(tx, 3.15, tz); roof.castShadow = true;
-          g.add(tower, roof);
-        }
-        makeTree(g, R * 0.55, -R * 0.4, 0.8);
+        onTop(this.assets.buildCastle(), 0, 0.3);
+        makeTree(g, R * 0.62, -R * 0.42, 0.85, 'oak');
       } else if (variant === 2) {
-        // Windmill with slowly turning blades.
-        const house = new THREE.Mesh(new THREE.BoxGeometry(1.5, 1.9, 1.3), new THREE.MeshStandardMaterial({ color: 0xf2e3c2, roughness: 0.8 }));
-        house.position.y = 1.35; house.castShadow = true;
-        const roof = new THREE.Mesh(new THREE.ConeGeometry(1.25, 1.0, 4), trunkMat);
-        roof.position.y = 2.8; roof.rotation.y = Math.PI / 4; roof.castShadow = true;
-        g.add(house, roof);
-        const blades = new THREE.Group();
-        blades.position.set(0, 1.9, 0.85);
-        const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 0.3, 12), trunkMat);
-        hub.rotation.x = Math.PI / 2;
-        blades.add(hub);
-        for (let i = 0; i < 4; i++) {
-          const pivotB = new THREE.Group();
-          pivotB.rotation.z = (i * Math.PI) / 2 + 0.4;
-          const blade = new THREE.Mesh(new THREE.BoxGeometry(0.3, 1.7, 0.05), new THREE.MeshStandardMaterial({ color: 0xe8ddc8, roughness: 0.8 }));
-          blade.position.y = 0.95;
-          pivotB.add(blade);
-          blades.add(pivotB);
-        }
-        g.add(blades);
-        this.windmills.push(blades);
-        makeTree(g, -R * 0.55, R * 0.3, 0.85);
+        onTop(this.assets.buildStoneArch(), 0, 0);
+        makeTree(g, -R * 0.62, R * 0.3, 0.9, 'oak');
+        makeTree(g, R * 0.6, -R * 0.35, 0.7, 'pine');
       } else if (variant === 3) {
-        // Gazebo + cherry tree.
-        const floor = new THREE.Mesh(new THREE.CylinderGeometry(1.15, 1.25, 0.18, 20), stoneMat);
-        floor.position.y = 0.5;
-        g.add(floor);
-        for (let i = 0; i < 4; i++) {
-          const a = (i / 4) * Math.PI * 2 + Math.PI / 4;
-          const post = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 1.5, 10), stoneMat);
-          post.position.set(Math.cos(a) * 0.95, 1.3, Math.sin(a) * 0.95);
-          post.castShadow = true;
-          g.add(post);
-        }
-        const roof = new THREE.Mesh(new THREE.ConeGeometry(1.45, 0.95, 20), new THREE.MeshStandardMaterial({ color: 0xb0563a, roughness: 0.7 }));
-        roof.position.y = 2.5; roof.castShadow = true;
-        g.add(roof);
-        makeTree(g, R * 0.5, R * 0.35, 1.15, true);
-        makeTree(g, -R * 0.45, -R * 0.3, 0.8);
+        onTop(this.assets.buildTree('cherry', 1.05), R * 0.4, R * 0.25);
+        onTop(this.assets.buildTree('oak', 0.8), -R * 0.5, -R * 0.3);
+        onTop(this.assets.buildProp('lamp'), -R * 0.45, R * 0.45);
+        onTop(this.assets.buildProp('fence'), R * 0.3, -R * 0.55);
       } else {
-        makeTree(g, randN(-1, 1), randN(-0.5, 0.5), randN(1.0, 1.5));
-        makeTree(g, randN(-R * 0.6, R * 0.6), randN(-R * 0.5, R * 0.5), randN(0.6, 1.0), Math.random() < 0.3);
-        for (let i = 0; i < 3; i++) {
-          const rockB = new THREE.Mesh(new THREE.SphereGeometry(randN(0.3, 0.55), 14, 10), rockMat);
-          rockB.position.set(randN(-R * 0.7, R * 0.7), 0.45, randN(-R * 0.7, R * 0.7));
-          rockB.scale.y = 0.65;
-          g.add(rockB);
-        }
+        makeTree(g, randN(-1, 1), randN(-0.5, 0.5), randN(1.0, 1.4), Math.random() < 0.3 ? 'autumn' : 'oak');
+        makeTree(g, randN(-R * 0.6, R * 0.6), randN(-R * 0.5, R * 0.5), randN(0.6, 0.95), 'pine');
+        const propKinds = ['crystal', 'crates', 'lamp', 'fence'] as const;
+        onTop(this.assets.buildProp(propKinds[Math.floor(Math.random() * propKinds.length)]), R * 0.45, R * 0.4);
       }
       g.rotation.y = randN(0, Math.PI * 2);
       return g;
     };
 
-    for (let i = 0; i < 9; i++) {
+    for (let i = 0; i < 10; i++) {
       const g = makeIsland(i % 4);
       const side = i % 2 === 0 ? -1 : 1;
-      const x = side * randN(16, 44);
-      const y = randN(-4, 2);
+      const x = side * randN(17, 46);
+      const y = randN(-4, 2.5);
       g.position.set(x, y, randN(-240, 20));
       this.scene.add(g);
       this.islands.push({ group: g, baseX: x, drift: 0, phase: randN(0, 6.28), baseY: y });
@@ -1330,6 +1248,22 @@ export class SkyBallGame {
           points = 15 * mult;
           this.audio.coin();
           this.vibrate(15);
+        } else if (c.kind === 'shield') {
+          this.invuln = 4;
+          points = 50 * mult;
+          this.audio.checkpoint();
+          this.vibrate(30);
+        } else if (c.kind === 'lightning') {
+          this.boostAmount = 1;
+          this.ball.vel.z = -22;
+          points = 40 * mult;
+          this.audio.boost();
+          this.vibrate(25);
+        } else if (c.kind === 'key') {
+          this.coinsRun += 5;
+          points = 25 * mult;
+          this.audio.coin();
+          this.vibrate(20);
         } else {
           this.gemsRun += c.value;
           points = c.value * 10 * mult;
@@ -1337,7 +1271,7 @@ export class SkyBallGame {
           this.vibrate(12);
         }
         this.gemPoints += points;
-        const color = c.kind === 'star' || c.kind === 'coin' ? 0xffc928 : c.kind === 'purple' ? 0xa34bff : 0x3aa0ff;
+        const color = c.kind === 'star' || c.kind === 'coin' || c.kind === 'key' ? 0xffc928 : c.kind === 'purple' ? 0xa34bff : c.kind === 'shield' ? 0x3aa0ff : c.kind === 'lightning' ? 0xffd84d : 0x3aa0ff;
         this.particles.burst(this.tmp, color, 16, 3, 0.55, 2.6);
         this.popupAt(this.tmp, `+${points}`, c.kind);
       }

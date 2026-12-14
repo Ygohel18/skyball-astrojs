@@ -3,7 +3,7 @@ export type GameMode = 'classic' | 'time' | 'gems' | 'checkpoint';
 export type PlatformKind =
   | 'standard' | 'narrow' | 'moving' | 'disappearing' | 'bouncing'
   | 'slippery' | 'rotating' | 'breakable' | 'checkpoint' | 'boost';
-export type CollectibleKind = 'blue' | 'purple' | 'star' | 'coin';
+export type CollectibleKind = 'blue' | 'purple' | 'star' | 'coin' | 'shield' | 'lightning' | 'key';
 export type SkinRarity = 'Common' | 'Rare' | 'Epic' | 'Legendary';
 export type Currency = 'gems' | 'coins';
 export type GraphicsQuality = 'low' | 'medium' | 'high';
