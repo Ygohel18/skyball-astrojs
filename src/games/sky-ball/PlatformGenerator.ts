@@ -27,6 +27,10 @@ export interface Platform {
   checkpointHit: boolean;
   boostCooldown: number;
   fadeMat: THREE.MeshStandardMaterial | null;
+  /** Surface overlay mesh/group for disappearing & breakable tiles (visual <-> solid sync). */
+  overlay: THREE.Object3D | null;
+  /** Warning frame / hole panel shown exactly when the tile is not solid. */
+  holeFrame: THREE.Group | null;
   centerZ: number;
 }
 
@@ -224,15 +228,19 @@ function flagTexture(): THREE.CanvasTexture {
 }
 
 function gemGeometry(): THREE.LatheGeometry {
+  // Brilliant-cut profile: pointed pavilion -> girdle -> crown -> flat table.
+  // 16 radial segments + flat shading = many small polished facets (not a chunky hexagon).
   const pts = [
-    new THREE.Vector2(0, -0.48),
-    new THREE.Vector2(0.30, -0.30),
-    new THREE.Vector2(0.44, -0.02),
-    new THREE.Vector2(0.34, 0.20),
-    new THREE.Vector2(0.12, 0.44),
-    new THREE.Vector2(0, 0.54),
+    new THREE.Vector2(0.0, -0.54),
+    new THREE.Vector2(0.15, -0.36),
+    new THREE.Vector2(0.29, -0.16),
+    new THREE.Vector2(0.40, 0.0),
+    new THREE.Vector2(0.38, 0.13),
+    new THREE.Vector2(0.24, 0.27),
+    new THREE.Vector2(0.1, 0.35),
+    new THREE.Vector2(0.0, 0.37),
   ];
-  return new THREE.LatheGeometry(pts, 6);
+  return new THREE.LatheGeometry(pts, 16);
 }
 
 /** Endless procedural course: platforms, obstacles and collectibles, bounded around the player. */
@@ -323,8 +331,9 @@ export class PlatformGenerator {
     obstacleRed: new THREE.MeshStandardMaterial({ color: 0xff5a5a, roughness: 0.5 }),
     obstacleDark: new THREE.MeshStandardMaterial({ color: 0x33415e, roughness: 0.55, metalness: 0.2 }),
     obstacleMetal: new THREE.MeshStandardMaterial({ color: 0xb8c4d4, roughness: 0.35, metalness: 0.7 }),
-    gemBlue: new THREE.MeshPhysicalMaterial({ color: 0x3aa0ff, emissive: 0x1664c0, emissiveIntensity: 0.7, roughness: 0.12, metalness: 0.1, clearcoat: 1, flatShading: true, envMapIntensity: 1.4 }),
-    gemPurple: new THREE.MeshPhysicalMaterial({ color: 0xa34bff, emissive: 0x7a2fd0, emissiveIntensity: 0.95, roughness: 0.12, metalness: 0.1, clearcoat: 1, flatShading: true, envMapIntensity: 1.5 }),
+    gemBlue: new THREE.MeshPhysicalMaterial({ color: 0x4db2ff, emissive: 0x1664c0, emissiveIntensity: 0.55, roughness: 0.06, metalness: 0.05, clearcoat: 1, clearcoatRoughness: 0.08, iridescence: 0.5, iridescenceIOR: 1.3, flatShading: true, envMapIntensity: 2.2 }),
+    gemPurple: new THREE.MeshPhysicalMaterial({ color: 0xb45cff, emissive: 0x7a2fd0, emissiveIntensity: 0.65, roughness: 0.06, metalness: 0.05, clearcoat: 1, clearcoatRoughness: 0.08, iridescence: 0.65, iridescenceIOR: 1.3, flatShading: true, envMapIntensity: 2.4 }),
+    voidHole: new THREE.MeshStandardMaterial({ color: 0x10233d, roughness: 1, metalness: 0 }),
     star: new THREE.MeshPhysicalMaterial({ color: 0xffc928, emissive: 0xc78a00, emissiveIntensity: 0.7, roughness: 0.25, metalness: 0.6, clearcoat: 1, envMapIntensity: 1.4 }),
     coin: new THREE.MeshPhysicalMaterial({ color: 0xffc93c, emissive: 0x7a5200, emissiveIntensity: 0.35, roughness: 0.28, metalness: 1, clearcoat: 0.6, envMapIntensity: 1.4 }),
   };
@@ -426,8 +435,10 @@ export class PlatformGenerator {
     // special sections, a thin surface overlay/decor sitting flush on that runway.
 
     let fadeMat: THREE.MeshStandardMaterial | null = null;
+    let overlayObj: THREE.Object3D | null = null;
+    let holeFrameGrp: THREE.Group | null = null;
     if (kind === 'disappearing') {
-      fadeMat = new THREE.MeshStandardMaterial({ color: 0xb79aff, roughness: 0.4, transparent: true });
+      fadeMat = new THREE.MeshStandardMaterial({ color: 0xb79aff, roughness: 0.35, transparent: true });
     }
 
     // Biome side prop on a mini floating islet beside the track.
@@ -465,15 +476,26 @@ export class PlatformGenerator {
       arrow.castShadow = false;
       group.add(arrow);
     } else if (kind === 'breakable') {
+      const slabGroup = new THREE.Group();
       const slab = this.box(this.mat.breakable, w, 0.05, d, 0, 0.025, 0);
       slab.castShadow = false;
-      group.add(slab);
+      slabGroup.add(slab);
       for (let i = 0; i < 3; i++) {
-        const crack = this.box(this.mat.crack, rand(0.9, 1.7), 0.04, 0.12, rand(-w / 4, w / 4), 0.02, rand(-d / 4, d / 4));
+        const crack = this.box(this.mat.crack, rand(0.9, 1.7), 0.04, 0.12, rand(-w / 4, w / 4), 0.05, rand(-d / 4, d / 4));
         crack.rotation.y = rand(0, Math.PI);
         crack.castShadow = false;
-        group.add(crack);
+        slabGroup.add(crack);
       }
+      group.add(slabGroup);
+      overlayObj = slabGroup;
+      // Dark hole panel revealed the moment the tile breaks (visual == collision).
+      const hole = new THREE.Group();
+      const holePanel = this.box(this.mat.voidHole, w, 0.04, d, 0, 0.02, 0);
+      holePanel.castShadow = false;
+      hole.add(holePanel);
+      hole.visible = false;
+      group.add(hole);
+      holeFrameGrp = hole;
     } else if (kind === 'checkpoint') {
       // Glowing arch spanning the runway with a CHECKPOINT sign and purple flags.
       const archZ = -d / 2 + 0.6;
@@ -503,14 +525,24 @@ export class PlatformGenerator {
         group.add(pole, flag);
       }
     } else if (kind === 'disappearing') {
-      // Surface overlay only (the runway itself never has holes in its geometry);
-      // it blinks/vanishes in sync with the hitbox solid state in update().
+      // Surface overlay on the continuous runway. Visual and collision are swapped
+      // in the SAME frame in update(): flicker while solid, dark HOLE panel the
+      // instant it turns non-solid — never a solid-looking road you fall through.
       const overlay = this.box(fadeMat ?? this.mat.trimPurple, w, 0.05, d, 0, 0.03, 0);
       overlay.castShadow = false;
       group.add(overlay);
-      const stripe = this.box(this.mat.trimPurple, w * 0.6, 0.07, 0.4, 0, 0.06, 0);
-      stripe.castShadow = false;
-      group.add(stripe);
+      overlayObj = overlay;
+      const frame = new THREE.Group();
+      const edgeMat = this.assets.paintMat(0xff3355, 0xff0033, 1.2);
+      for (const s of [-1, 1]) {
+        const edgeX = this.box(edgeMat, 0.14, 0.09, d, s * (w / 2 - 0.07), 0.05, 0);
+        const edgeZ = this.box(edgeMat, w, 0.09, 0.14, 0, 0.05, s * (d / 2 - 0.07));
+        edgeX.castShadow = false; edgeZ.castShadow = false;
+        frame.add(edgeX, edgeZ);
+      }
+      frame.visible = false;
+      group.add(frame);
+      holeFrameGrp = frame;
     }
 
     return {
@@ -519,7 +551,7 @@ export class PlatformGenerator {
       delta: new THREE.Vector3(), phase: rand(0, Math.PI * 2),
       speed: rand(0.7, 1.15), range: kind === 'moving' ? rand(0.5, 0.9) : rand(1.2, 2),
       solid: true, stood: 0, broken: false, fallVel: 0, cycleT: rand(0, 1.5),
-      checkpointHit: false, boostCooldown: 0, fadeMat, centerZ: z,
+      checkpointHit: false, boostCooldown: 0, fadeMat, overlay: overlayObj, holeFrame: holeFrameGrp, centerZ: z,
     };
   }
 
@@ -969,28 +1001,32 @@ export class PlatformGenerator {
       if (p.kind === 'disappearing' && !p.broken) {
         p.cycleT += dt;
         const cyc = p.cycleT % 4.4;
+        const ov = p.overlay instanceof THREE.Mesh ? p.overlay : null;
         if (cyc < 2.4) {
           p.solid = true;
-          if (p.fadeMat) { p.fadeMat.opacity = 1; p.group.visible = true; }
+          if (ov && p.fadeMat) { ov.visible = true; ov.material = p.fadeMat; ov.position.y = 0.03; p.fadeMat.opacity = 0.9; }
+          if (p.holeFrame) p.holeFrame.visible = false;
         } else if (cyc < 3.0) {
+          // Warning flicker (still solid) with red edge frame.
           p.solid = true;
-          if (p.fadeMat) p.fadeMat.opacity = 0.45 + Math.sin(time * 26) * 0.25;
-          p.group.visible = true;
+          if (ov && p.fadeMat) { ov.visible = true; ov.material = p.fadeMat; ov.position.y = 0.03; p.fadeMat.opacity = 0.35 + Math.sin(time * 26) * 0.25; }
+          if (p.holeFrame) p.holeFrame.visible = true;
         } else {
+          // GONE: dark hole panel replaces the surface in the same frame collision
+          // turns off — the road visibly has a hole where you will fall.
           p.solid = false;
-          p.group.visible = false;
+          if (ov) { ov.visible = true; ov.material = this.mat.voidHole; ov.position.y = 0.025; }
+          if (p.holeFrame) p.holeFrame.visible = true;
         }
       } else if (p.kind !== 'disappearing') {
         p.solid = !p.broken;
       }
       if (p.kind === 'breakable') {
         if (!p.broken && p.stood > 0.85) {
+          // Tile cracks away: slab hides and the dark hole panel shows instantly.
           p.broken = true; p.solid = false; p.fallVel = 0;
-        }
-        if (p.broken) {
-          p.fallVel = Math.min(18, p.fallVel + 30 * dt);
-          p.group.position.y -= p.fallVel * dt;
-          p.group.rotation.x = Math.min(0.5, p.group.rotation.x + dt * 1.4);
+          if (p.overlay) p.overlay.visible = false;
+          if (p.holeFrame) p.holeFrame.visible = true;
         }
       }
       p.delta.set(p.group.position.x - prevX, p.group.position.y - prevY, p.group.position.z - prevZ);
