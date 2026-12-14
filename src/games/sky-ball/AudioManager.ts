@@ -122,6 +122,7 @@ export class AudioManager {
     this.tone(base * 1.5, 0.16, 'sine', 0.14, undefined, undefined, 0.06);
   }
   star(): void { [880, 1108, 1318, 1760].forEach((f, i) => this.tone(f, 0.16, 'triangle', 0.14, undefined, undefined, i * 0.055)); }
+  coin(): void { this.tone(988, 0.07, 'square', 0.07); this.tone(1319, 0.22, 'square', 0.07, undefined, undefined, 0.07); }
   hit(): void { this.tone(160, 0.18, 'square', 0.18, undefined, 70); this.noiseBurst(0.12, 0.16, 1200); }
   checkpoint(): void { [523.25, 659.25, 783.99].forEach((f, i) => this.tone(f, 0.3, 'triangle', 0.16, undefined, undefined, i * 0.07)); }
   countGo(): void { this.tone(660, 0.12, 'triangle', 0.16); this.tone(990, 0.3, 'triangle', 0.18, undefined, undefined, 0.1); }

@@ -7,13 +7,13 @@ import { InputManager } from './InputManager';
 import { ParticleManager } from './ParticleManager';
 import { PlatformGenerator } from './PlatformGenerator';
 import { ProgressManager } from './ProgressManager';
-import { SKINS, MODE_INFO, BIOMES, BIOME_LENGTH, biomeIndexAt, CHECKPOINT_START_TIME, CHECKPOINT_TIME_BONUS, GEM_RUSH_LIMIT, GEM_RUSH_TARGET, TIME_LIMIT, TIME_TARGET_DISTANCE, type GameMode, type GamePhase, type SkinDef } from './types';
+import { SKINS, MODE_INFO, BIOMES, BIOME_LENGTH, LEVELS, biomeIndexAt, CHECKPOINT_START_TIME, CHECKPOINT_TIME_BONUS, GEM_RUSH_LIMIT, GEM_RUSH_TARGET, TIME_LIMIT, TIME_TARGET_DISTANCE, type GameMode, type GamePhase, type GraphicsQuality, type SkinDef } from './types';
 import { UIManager } from './UIManager';
 
 const START = new THREE.Vector3(0, 0.5, 6);
 const FALL_Y = -26;
 
-interface Decor { group: THREE.Group; baseX: number; drift: number }
+interface Decor { group: THREE.Group; baseX: number; drift: number; phase: number; baseY: number }
 
 export class SkyBallGame {
   private renderer: THREE.WebGLRenderer;
@@ -42,6 +42,14 @@ export class SkyBallGame {
   private gemPoints = 0;
   private bonusPoints = 0;
   private gemsRun = 0;
+  private coinsRun = 0;
+  private levelIndex = -1;
+  private levelTarget = 0;
+  private levelDone = false;
+  private controlSens = 1;
+  private settingsReturn: GamePhase = 'MAIN_MENU';
+  private shopReturn: GamePhase = 'MAIN_MENU';
+  private shopSpin = 0;
   private combo = 0;
   private comboTimer = 0;
   private lastGemAt = -10;
@@ -62,6 +70,7 @@ export class SkyBallGame {
   private axisVec = new THREE.Vector3();
   private skinMaterials = new Map<string, THREE.Material>();
 
+  private podium: THREE.Group | null = null;
   private skyDome: THREE.Mesh;
   private skyUniforms: { top: { value: THREE.Color }; mid: { value: THREE.Color }; bot: { value: THREE.Color } } | null = null;
   private hemi: THREE.HemisphereLight | null = null;
@@ -71,6 +80,10 @@ export class SkyBallGame {
   private clouds: Decor[] = [];
   private islands: Decor[] = [];
   private mountains: Decor[] = [];
+  private balloons: Decor[] = [];
+  private windmills: THREE.Group[] = [];
+  private waterTex: THREE.CanvasTexture | null = null;
+  private blimp: THREE.Group | null = null;
 
   constructor(private container: HTMLElement) {
     const isCoarse = window.matchMedia('(pointer: coarse)').matches;
@@ -112,26 +125,31 @@ export class SkyBallGame {
     this.scene.add(this.sea);
     this.buildEnvironment();
 
-    // Ball: outer group (position + squash) -> spin group (rolling) -> sphere + markings.
-    this.ballMesh = new THREE.Mesh(new THREE.SphereGeometry(0.5, 36, 26), this.skinMaterial(SKINS[0]));
+    // Ball: outer group (position + squash) -> spin group (rolling) -> one glossy sphere.
+    // Stripes/designs live in the skin canvas textures (no bolted-on torus/dots).
+    this.ballMesh = new THREE.Mesh(new THREE.SphereGeometry(0.5, 48, 32), this.skinMaterial(SKINS[0]));
     this.ballMesh.castShadow = true;
-    const equator = new THREE.Mesh(
-      new THREE.TorusGeometry(0.5, 0.055, 10, 36),
-      new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.4 }),
-    );
-    equator.rotation.x = Math.PI / 2;
-    equator.castShadow = true;
-    this.ballSpin.add(this.ballMesh, equator);
-    const dotMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.45 });
-    for (const dir of [[0.8, 0.45, 0.35], [-0.5, 0.75, -0.4], [0.1, -0.3, 0.95]] as const) {
-      const d = new THREE.Mesh(new THREE.SphereGeometry(0.13, 12, 10), dotMat);
-      const v = new THREE.Vector3(...dir).normalize().multiplyScalar(0.47);
-      d.position.copy(v);
-      d.scale.setScalar(0.55);
-      this.ballSpin.add(d);
-    }
+    this.ballSpin.add(this.ballMesh);
     this.ballGroup.add(this.ballSpin);
     this.scene.add(this.ballGroup);
+
+    // Display podium under the start position (menu / skin-shop preview only).
+    this.podium = new THREE.Group();
+    const podiumBase = new THREE.Mesh(
+      new THREE.CylinderGeometry(1.7, 1.9, 0.34, 36),
+      new THREE.MeshStandardMaterial({ color: 0xe8e2d4, roughness: 0.35, metalness: 0.25 }),
+    );
+    podiumBase.position.y = 0.17;
+    podiumBase.castShadow = true; podiumBase.receiveShadow = true;
+    const podiumRim = new THREE.Mesh(
+      new THREE.TorusGeometry(1.62, 0.07, 12, 48),
+      new THREE.MeshStandardMaterial({ color: 0x9be9ff, emissive: 0x31dfff, emissiveIntensity: 1.2, roughness: 0.3 }),
+    );
+    podiumRim.rotation.x = Math.PI / 2;
+    podiumRim.position.y = 0.36;
+    this.podium.add(podiumBase, podiumRim);
+    this.podium.position.set(START.x, 0, START.z);
+    this.scene.add(this.podium);
 
     this.course = new PlatformGenerator(this.scene);
     this.particles = new ParticleManager(this.scene);
@@ -140,7 +158,12 @@ export class SkyBallGame {
 
     this.audio.soundOn = this.progress.data.sound;
     this.audio.musicOn = this.progress.data.music;
+    this.controlSens = this.progress.data.settings.controlSens;
+    this.cameraCtl.sensitivity = this.progress.data.settings.cameraSens;
+    this.applyGraphics(this.progress.data.settings.quality);
+    document.addEventListener('fullscreenchange', () => this.ui.refreshToggles(this.progress.data));
     this.applySkin(this.progress.data.skin);
+    this.ui.selectedSkinId = this.progress.data.skin;
 
     this.wireUI();
     this.resetCourse();
@@ -182,66 +205,255 @@ export class SkyBallGame {
   }
 
   private buildEnvironment(): void {
-    const cloudMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, transparent: true, opacity: 0.95 });
-    const puffGeo = new THREE.SphereGeometry(1, 12, 9);
-    for (let i = 0; i < 30; i++) {
+    const cloudMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, transparent: true, opacity: 0.97, emissive: 0xffffff, emissiveIntensity: 0.16 });
+    const puffGeo = new THREE.SphereGeometry(1, 18, 14);
+    for (let i = 0; i < 34; i++) {
       const g = new THREE.Group();
-      const n = 3 + Math.floor(Math.random() * 3);
+      const n = 5 + Math.floor(Math.random() * 4);
       for (let j = 0; j < n; j++) {
         const puff = new THREE.Mesh(puffGeo, cloudMat);
-        puff.position.set(j * 1.6 - n * 0.8 + Math.random(), Math.random() * 0.7, Math.random() * 1.4);
-        puff.scale.set(randN(1.4, 2.6), randN(1.1, 1.7), randN(1.2, 2));
+        puff.position.set(j * 1.5 - n * 0.75 + randN(-0.5, 0.5), randN(-0.4, 0.8), randN(-1, 1));
+        puff.scale.set(randN(1.6, 3.2), randN(1.0, 1.6), randN(1.4, 2.2));
         g.add(puff);
       }
-      let x = randN(-75, 75);
-      if (Math.abs(x) < 11) x += Math.sign(x || 1) * 16;
-      g.position.set(x, randN(-20, 7), randN(-220, 30));
+      const sideSign = Math.random() < 0.5 ? -1 : 1;
+      const low = i % 2 === 0;
+      const x = sideSign * randN(low ? 12 : 26, low ? 80 : 95);
+      const y = low ? randN(-18, -7) : randN(4, 15);
+      g.position.set(x, y, randN(-240, 30));
       this.scene.add(g);
-      this.clouds.push({ group: g, baseX: x, drift: randN(0.6, 1.8) });
+      this.clouds.push({ group: g, baseX: x, drift: randN(0.5, 1.6), phase: randN(0, 6.28), baseY: y });
     }
 
-    const rockMat = new THREE.MeshStandardMaterial({ color: 0x9a7b5f, roughness: 1, flatShading: true });
-    const grassMat = new THREE.MeshStandardMaterial({ color: 0x5cc86e, roughness: 0.9 });
-    const trunkMat = new THREE.MeshStandardMaterial({ color: 0x7a5230, roughness: 1 });
-    const leafMat = new THREE.MeshStandardMaterial({ color: 0x2f9e4f, roughness: 0.9, flatShading: true });
-    const coneGeo = new THREE.ConeGeometry(1, 1, 7);
-    const cylGeo = new THREE.CylinderGeometry(1, 1, 1, 10);
-    for (let i = 0; i < 9; i++) {
+    // --- Detailed floating islands (smooth geometry + canvas textures, no flat shading) ---
+    const envTex = (kind: 'grass' | 'rock' | 'water') => {
+      const tex = this.ballCanvasTexture((ctx, w, h) => {
+        if (kind === 'grass') {
+          ctx.fillStyle = '#58b84e'; ctx.fillRect(0, 0, w, h);
+          for (let i = 0; i < 900; i++) {
+            ctx.strokeStyle = `rgba(${40 + Math.random() * 60},${140 + Math.random() * 80},60,0.5)`;
+            const x = Math.random() * w, y = Math.random() * h;
+            ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + (Math.random() - 0.5) * 4, y - 4 - Math.random() * 5); ctx.stroke();
+          }
+        } else if (kind === 'rock') {
+          ctx.fillStyle = '#a98a6d'; ctx.fillRect(0, 0, w, h);
+          for (let i = 0; i < 60; i++) {
+            ctx.fillStyle = `rgba(${110 + Math.random() * 70},${85 + Math.random() * 55},${55 + Math.random() * 40},0.35)`;
+            ctx.beginPath();
+            ctx.ellipse(Math.random() * w, Math.random() * h, 12 + Math.random() * 42, 6 + Math.random() * 16, Math.random() * 3, 0, Math.PI * 2);
+            ctx.fill();
+          }
+          ctx.strokeStyle = 'rgba(80,60,40,0.25)';
+          for (let i = 0; i < 14; i++) {
+            ctx.beginPath();
+            const y = Math.random() * h;
+            ctx.moveTo(0, y); ctx.bezierCurveTo(w * 0.3, y + 8, w * 0.6, y - 8, w, y + 4); ctx.stroke();
+          }
+        } else {
+          ctx.clearRect(0, 0, w, h);
+          for (let i = 0; i < 46; i++) {
+            const x = Math.random() * w;
+            ctx.strokeStyle = `rgba(210,240,255,${0.35 + Math.random() * 0.5})`;
+            ctx.lineWidth = 2 + Math.random() * 5;
+            ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x + (Math.random() - 0.5) * 8, h); ctx.stroke();
+          }
+          ctx.fillStyle = 'rgba(240,252,255,0.85)';
+          ctx.fillRect(0, h - 14, w, 14);
+        }
+      });
+      tex.wrapS = THREE.RepeatWrapping;
+      tex.wrapT = THREE.RepeatWrapping;
+      return tex;
+    };
+    this.waterTex = envTex('water');
+    const grassMat = new THREE.MeshStandardMaterial({ map: envTex('grass'), roughness: 0.9 });
+    const rockMat = new THREE.MeshStandardMaterial({ map: envTex('rock'), roughness: 0.95 });
+    const waterMat = new THREE.MeshBasicMaterial({ map: this.waterTex, transparent: true, opacity: 0.85, side: THREE.DoubleSide, depthWrite: false });
+    const trunkMat = new THREE.MeshStandardMaterial({ color: 0x7a5230, roughness: 0.95 });
+    const leafMats = [0x2f9e4f, 0x3cb371, 0x57c84e, 0x1f8a4c].map((c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.85 }));
+    const cherryMat = new THREE.MeshStandardMaterial({ color: 0xf7a8c9, roughness: 0.85 });
+    const stoneMat = new THREE.MeshStandardMaterial({ color: 0xd6dce8, roughness: 0.7 });
+    const roofMat = new THREE.MeshStandardMaterial({ color: 0x8a6fd6, roughness: 0.6 });
+
+    const makeTree = (parent: THREE.Group, x: number, z: number, s: number, pink = false) => {
+      const t = new THREE.Group();
+      t.position.set(x, 0.45, z);
+      t.scale.setScalar(s);
+      const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.16, 1.2, 10), trunkMat);
+      trunk.position.y = 0.6; trunk.castShadow = true;
+      t.add(trunk);
+      const blobs: Array<[number, number, number, number]> = [[0, 1.55, 0, 0.78], [0.52, 1.2, 0.18, 0.52], [-0.48, 1.28, -0.14, 0.56], [0.05, 1.95, -0.1, 0.5]];
+      for (const [bx, by, bz, br] of blobs) {
+        const b = new THREE.Mesh(new THREE.SphereGeometry(br, 18, 14), pink ? cherryMat : leafMats[Math.floor(Math.random() * leafMats.length)]);
+        b.position.set(bx, by, bz);
+        b.castShadow = true;
+        t.add(b);
+      }
+      parent.add(t);
+    };
+
+    const makeIsland = (variant: number) => {
       const g = new THREE.Group();
-      const rock = new THREE.Mesh(coneGeo, rockMat);
-      rock.scale.set(randN(3, 5.5), randN(4, 7), randN(3, 5.5));
-      rock.rotation.x = Math.PI;
-      rock.position.y = -2.4;
-      const top = new THREE.Mesh(cylGeo, grassMat);
-      top.scale.set(randN(3.2, 5.8), 0.9, randN(3.2, 5.8));
-      top.position.y = 0;
-      const trunk = new THREE.Mesh(cylGeo, trunkMat);
-      trunk.scale.set(0.28, 1.8, 0.28); trunk.position.set(randN(-1.5, 1.5), 1.3, randN(-1.5, 1.5));
-      const leaves = new THREE.Mesh(new THREE.IcosahedronGeometry(randN(1.1, 1.8), 0), leafMat);
-      leaves.position.copy(trunk.position).add(new THREE.Vector3(0, 1.8, 0));
-      g.add(rock, top, trunk, leaves);
+      const R = randN(3.2, 5.2);
+      const cliff = new THREE.Mesh(new THREE.CylinderGeometry(R, R * 0.16, R * 0.95, 22), rockMat);
+      cliff.position.y = -R * 0.48;
+      const grass = new THREE.Mesh(new THREE.CylinderGeometry(R * 1.06, R * 0.92, 0.55, 22), grassMat);
+      grass.position.y = 0.12;
+      grass.receiveShadow = true;
+      g.add(cliff, grass);
+      // Waterfall spilling off one edge into the clouds.
+      const wa = randN(-0.9, 0.9);
+      const fall = new THREE.Mesh(new THREE.PlaneGeometry(R * 0.34, R * 0.95), waterMat);
+      fall.position.set(Math.sin(wa) * R * 0.92, -R * 0.42, Math.cos(wa) * R * 0.92);
+      fall.rotation.y = wa;
+      g.add(fall);
+      if (variant === 1) {
+        // Castle keep with towers.
+        const keep = new THREE.Mesh(new THREE.BoxGeometry(1.7, 1.6, 1.3), stoneMat);
+        keep.position.y = 1.2; keep.castShadow = true;
+        g.add(keep);
+        for (const [tx, tz] of [[-0.95, 0.5], [0.95, 0.5], [-0.95, -0.5], [0.95, -0.5]] as const) {
+          const tower = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.38, 2.4, 14), stoneMat);
+          tower.position.set(tx, 1.55, tz); tower.castShadow = true;
+          const roof = new THREE.Mesh(new THREE.ConeGeometry(0.52, 0.9, 14), roofMat);
+          roof.position.set(tx, 3.15, tz); roof.castShadow = true;
+          g.add(tower, roof);
+        }
+        makeTree(g, R * 0.55, -R * 0.4, 0.8);
+      } else if (variant === 2) {
+        // Windmill with slowly turning blades.
+        const house = new THREE.Mesh(new THREE.BoxGeometry(1.5, 1.9, 1.3), new THREE.MeshStandardMaterial({ color: 0xf2e3c2, roughness: 0.8 }));
+        house.position.y = 1.35; house.castShadow = true;
+        const roof = new THREE.Mesh(new THREE.ConeGeometry(1.25, 1.0, 4), trunkMat);
+        roof.position.y = 2.8; roof.rotation.y = Math.PI / 4; roof.castShadow = true;
+        g.add(house, roof);
+        const blades = new THREE.Group();
+        blades.position.set(0, 1.9, 0.85);
+        const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 0.3, 12), trunkMat);
+        hub.rotation.x = Math.PI / 2;
+        blades.add(hub);
+        for (let i = 0; i < 4; i++) {
+          const pivotB = new THREE.Group();
+          pivotB.rotation.z = (i * Math.PI) / 2 + 0.4;
+          const blade = new THREE.Mesh(new THREE.BoxGeometry(0.3, 1.7, 0.05), new THREE.MeshStandardMaterial({ color: 0xe8ddc8, roughness: 0.8 }));
+          blade.position.y = 0.95;
+          pivotB.add(blade);
+          blades.add(pivotB);
+        }
+        g.add(blades);
+        this.windmills.push(blades);
+        makeTree(g, -R * 0.55, R * 0.3, 0.85);
+      } else if (variant === 3) {
+        // Gazebo + cherry tree.
+        const floor = new THREE.Mesh(new THREE.CylinderGeometry(1.15, 1.25, 0.18, 20), stoneMat);
+        floor.position.y = 0.5;
+        g.add(floor);
+        for (let i = 0; i < 4; i++) {
+          const a = (i / 4) * Math.PI * 2 + Math.PI / 4;
+          const post = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 1.5, 10), stoneMat);
+          post.position.set(Math.cos(a) * 0.95, 1.3, Math.sin(a) * 0.95);
+          post.castShadow = true;
+          g.add(post);
+        }
+        const roof = new THREE.Mesh(new THREE.ConeGeometry(1.45, 0.95, 20), new THREE.MeshStandardMaterial({ color: 0xb0563a, roughness: 0.7 }));
+        roof.position.y = 2.5; roof.castShadow = true;
+        g.add(roof);
+        makeTree(g, R * 0.5, R * 0.35, 1.15, true);
+        makeTree(g, -R * 0.45, -R * 0.3, 0.8);
+      } else {
+        makeTree(g, randN(-1, 1), randN(-0.5, 0.5), randN(1.0, 1.5));
+        makeTree(g, randN(-R * 0.6, R * 0.6), randN(-R * 0.5, R * 0.5), randN(0.6, 1.0), Math.random() < 0.3);
+        for (let i = 0; i < 3; i++) {
+          const rockB = new THREE.Mesh(new THREE.SphereGeometry(randN(0.3, 0.55), 14, 10), rockMat);
+          rockB.position.set(randN(-R * 0.7, R * 0.7), 0.45, randN(-R * 0.7, R * 0.7));
+          rockB.scale.y = 0.65;
+          g.add(rockB);
+        }
+      }
+      g.rotation.y = randN(0, Math.PI * 2);
+      return g;
+    };
+
+    for (let i = 0; i < 9; i++) {
+      const g = makeIsland(i % 4);
       const side = i % 2 === 0 ? -1 : 1;
-      const x = side * randN(24, 68);
-      g.position.set(x, randN(-7, 3), randN(-230, 20));
+      const x = side * randN(16, 44);
+      const y = randN(-4, 2);
+      g.position.set(x, y, randN(-240, 20));
       this.scene.add(g);
-      this.islands.push({ group: g, baseX: x, drift: 0 });
+      this.islands.push({ group: g, baseX: x, drift: 0, phase: randN(0, 6.28), baseY: y });
     }
 
-    const mountainMat = new THREE.MeshStandardMaterial({ color: 0x5b8cc0, roughness: 1, flatShading: true });
-    const snowMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9, flatShading: true });
+    // Smooth snow-capped mountains on the horizon.
+    const mountainMat = new THREE.MeshStandardMaterial({ color: 0x6f9fd8, roughness: 1 });
+    const snowMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9 });
     for (let i = 0; i < 7; i++) {
       const g = new THREE.Group();
-      const h = randN(24, 42);
-      const peak = new THREE.Mesh(new THREE.ConeGeometry(randN(11, 19), h, 6), mountainMat);
+      const h = randN(26, 44);
+      const r = randN(13, 22);
+      const peak = new THREE.Mesh(new THREE.ConeGeometry(r, h, 28), mountainMat);
       peak.position.y = h / 2;
-      const snow = new THREE.Mesh(new THREE.ConeGeometry(randN(4, 7), h * 0.28, 6), snowMat);
-      snow.position.y = h - h * 0.14;
+      const snow = new THREE.Mesh(new THREE.ConeGeometry(r * 0.4, h * 0.3, 28), snowMat);
+      snow.position.y = h - h * 0.15;
       g.add(peak, snow);
       const side = i % 2 === 0 ? -1 : 1;
-      const x = side * randN(78, 118);
-      g.position.set(x, -26, randN(-260, 20));
+      const x = side * randN(75, 125);
+      g.position.set(x, -24, randN(-260, 20));
       this.scene.add(g);
-      this.mountains.push({ group: g, baseX: x, drift: 0 });
+      this.mountains.push({ group: g, baseX: x, drift: 0, phase: 0, baseY: -24 });
+    }
+
+    // Hot-air balloons with striped envelopes.
+    const balloonPalettes: Array<[string, string]> = [['#e8402e', '#ffffff'], ['#ff9500', '#fff3d6'], ['#14b8a6', '#ffffff'], ['#f472b6', '#ffffff'], ['#1685f9', '#ffd84d']];
+    balloonPalettes.forEach(([c1, c2], bi) => {
+      const tex = this.ballCanvasTexture((ctx, w, h) => {
+        for (let x = 0; x < w; x += 64) {
+          ctx.fillStyle = c1; ctx.fillRect(x, 0, 32, h);
+          ctx.fillStyle = c2; ctx.fillRect(x + 32, 0, 32, h);
+        }
+      });
+      const g = new THREE.Group();
+      const r = randN(1.7, 2.7);
+      const env = new THREE.Mesh(new THREE.SphereGeometry(r, 24, 18), new THREE.MeshStandardMaterial({ map: tex, roughness: 0.5 }));
+      env.scale.y = 1.18;
+      const band = new THREE.Mesh(new THREE.TorusGeometry(r * 0.42, r * 0.07, 8, 20), new THREE.MeshStandardMaterial({ color: new THREE.Color(c1), roughness: 0.6 }));
+      band.rotation.x = Math.PI / 2;
+      band.position.y = -r * 1.02;
+      const basket = new THREE.Mesh(new THREE.BoxGeometry(r * 0.42, r * 0.34, r * 0.42), trunkMat);
+      basket.position.y = -r * 1.45;
+      g.add(env, band, basket);
+      for (const [rx, rz] of [[-0.3, -0.3], [0.3, -0.3], [-0.3, 0.3], [0.3, 0.3]] as const) {
+        const rope = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, r * 0.55, 6), trunkMat);
+        rope.position.set(rx * r * 0.4, -r * 1.18, rz * r * 0.4);
+        g.add(rope);
+      }
+      const side = bi % 2 === 0 ? -1 : 1;
+      const x = side * randN(20, 55);
+      const y = randN(9, 22);
+      g.position.set(x, y, randN(-240, 0));
+      this.scene.add(g);
+      this.balloons.push({ group: g, baseX: x, drift: randN(0.4, 1.1) * side, phase: randN(0, 6.28), baseY: y });
+    });
+
+    // One friendly blimp crossing the sky.
+    {
+      const g = new THREE.Group();
+      const body = new THREE.Mesh(new THREE.SphereGeometry(1, 24, 18), new THREE.MeshStandardMaterial({ color: 0xd8ecff, roughness: 0.45 }));
+      body.scale.set(3.4, 1, 1);
+      const stripeBand = new THREE.Mesh(new THREE.TorusGeometry(1.02, 0.1, 8, 24), new THREE.MeshStandardMaterial({ color: 0x1685f9, roughness: 0.5 }));
+      stripeBand.rotation.y = Math.PI / 2;
+      stripeBand.position.x = 1.2;
+      const finV = new THREE.Mesh(new THREE.BoxGeometry(0.9, 1.1, 0.08), new THREE.MeshStandardMaterial({ color: 0x1685f9, roughness: 0.5 }));
+      finV.position.set(-3.2, 0.35, 0);
+      const finH = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.08, 1.1), finV.material);
+      finH.position.set(-3.2, 0, 0);
+      const gondola = new THREE.Mesh(new THREE.SphereGeometry(0.5, 14, 10), new THREE.MeshStandardMaterial({ color: 0x8a6238, roughness: 0.7 }));
+      gondola.scale.set(1.8, 0.55, 0.7);
+      gondola.position.set(0.4, -1.15, 0);
+      g.add(body, stripeBand, finV, finH, gondola);
+      g.position.set(-40, 17, -130);
+      this.blimp = g;
+      this.scene.add(g);
     }
   }
 
@@ -258,9 +470,28 @@ export class SkyBallGame {
       for (const d of list) {
         if (d.group.position.z > ballPos.z + 45) {
           d.group.position.z -= 285;
-          d.group.position.x = Math.sign(d.baseX || 1) * randN(24, list === this.islands ? 68 : 118);
+          d.group.position.x = Math.sign(d.baseX || 1) * randN(16, list === this.islands ? 44 : 118);
+          d.baseX = d.group.position.x;
         }
       }
+    }
+    // Living details: waterfall flow, windmill blades, bobbing balloons, cruising blimp.
+    if (this.waterTex) this.waterTex.offset.y -= dt * 1.1;
+    for (const w of this.windmills) w.rotation.z += dt * 0.9;
+    for (const b of this.balloons) {
+      b.group.position.y = b.baseY + Math.sin(this.elapsed * 0.45 + b.phase) * 1.3;
+      b.group.position.x += b.drift * dt;
+      if (b.group.position.x > 95) b.group.position.x = -95;
+      if (b.group.position.x < -95) b.group.position.x = 95;
+      if (b.group.position.z > ballPos.z + 38) b.group.position.z -= 280;
+      else if (b.group.position.z < ballPos.z - 250) b.group.position.z += 280;
+    }
+    if (this.blimp) {
+      this.blimp.position.x += dt * 2.4;
+      if (this.blimp.position.x > 100) this.blimp.position.x = -100;
+      this.blimp.position.y = 17 + Math.sin(this.elapsed * 0.3) * 1.2;
+      if (this.blimp.position.z > ballPos.z + 45) this.blimp.position.z -= 300;
+      else if (this.blimp.position.z < ballPos.z - 260) this.blimp.position.z += 300;
     }
     // Biome ambience: sky, fog, cloud-sea and sunlight ease into the current biome.
     const bi = biomeIndexAt(this.distance);
@@ -290,28 +521,125 @@ export class SkyBallGame {
     }
   }
 
+  private ballCanvasTexture(paint: (ctx: CanvasRenderingContext2D, w: number, h: number) => void): THREE.CanvasTexture {
+    const c = document.createElement('canvas');
+    c.width = 512; c.height = 256;
+    paint(c.getContext('2d')!, 512, 256);
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.wrapS = THREE.RepeatWrapping;
+    return tex;
+  }
+
+  private swirlTexture(base: string, band: string): THREE.CanvasTexture {
+    return this.ballCanvasTexture((ctx, w, h) => {
+      const g = ctx.createLinearGradient(0, 0, 0, h);
+      g.addColorStop(0, base); g.addColorStop(1, base);
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, w, h);
+      ctx.fillStyle = band;
+      for (const y of [0.44, 0.58]) {
+        ctx.beginPath();
+        ctx.ellipse(w / 2, h * y, w * 0.62, h * 0.055, -0.35, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.fillStyle = 'rgba(255,255,255,0.16)';
+      ctx.beginPath();
+      ctx.ellipse(w * 0.3, h * 0.28, w * 0.16, h * 0.06, -0.4, 0, Math.PI * 2);
+      ctx.fill();
+    });
+  }
+
   private skinMaterial(def: SkinDef): THREE.Material {
     const cached = this.skinMaterials.get(def.id);
     if (cached) return cached;
+    const physical = (opts: THREE.MeshPhysicalMaterialParameters) =>
+      new THREE.MeshPhysicalMaterial({ clearcoat: 1, clearcoatRoughness: 0.12, envMapIntensity: 1.15, ...opts });
     let mat: THREE.Material;
-    if (def.gradient) {
-      const canvas = document.createElement('canvas');
-      canvas.width = 256; canvas.height = 128;
-      const ctx = canvas.getContext('2d')!;
-      const grad = ctx.createLinearGradient(0, 0, 256, 128);
-      grad.addColorStop(0, '#2f8bff'); grad.addColorStop(0.55, '#9d71ff'); grad.addColorStop(1, '#ffd84d');
-      ctx.fillStyle = grad; ctx.fillRect(0, 0, 256, 128);
-      const tex = new THREE.CanvasTexture(canvas);
-      tex.colorSpace = THREE.SRGBColorSpace;
-      mat = new THREE.MeshStandardMaterial({ map: tex, roughness: def.roughness ?? 0.35 });
-    } else {
-      mat = new THREE.MeshStandardMaterial({
-        color: def.color,
-        emissive: def.emissive ?? 0x000000,
-        emissiveIntensity: def.emissive ? 0.85 : 0,
-        metalness: def.metalness ?? 0.05,
-        roughness: def.roughness ?? 0.35,
-      });
+    switch (def.id) {
+      case 'soccer': {
+        const tex = this.ballCanvasTexture((ctx, w, h) => {
+          ctx.fillStyle = '#f4f6f8'; ctx.fillRect(0, 0, w, h);
+          ctx.fillStyle = '#18202c';
+          const penta = (cx: number, cy: number, r: number) => {
+            ctx.beginPath();
+            for (let i = 0; i < 5; i++) {
+              const a = (i / 5) * Math.PI * 2 - Math.PI / 2;
+              const x = cx + Math.cos(a) * r, y = cy + Math.sin(a) * r;
+              if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+            }
+            ctx.closePath(); ctx.fill();
+          };
+          for (let row = 0; row < 4; row++) for (let col = 0; col < 8; col++) {
+            penta(col * 64 + (row % 2 ? 32 : 0), row * 64 + 16, 24);
+          }
+        });
+        mat = physical({ map: tex, roughness: 0.35 });
+        break;
+      }
+      case 'galaxy': {
+        const tex = this.ballCanvasTexture((ctx, w, h) => {
+          const g = ctx.createLinearGradient(0, 0, w, h);
+          g.addColorStop(0, '#160b3d'); g.addColorStop(0.55, '#3b1470'); g.addColorStop(1, '#7a2fd0');
+          ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
+          for (let i = 0; i < 26; i++) {
+            ctx.fillStyle = `rgba(${140 + Math.random() * 80},${120 + Math.random() * 80},255,${0.12 + Math.random() * 0.2})`;
+            ctx.beginPath();
+            ctx.ellipse(Math.random() * w, Math.random() * h, 20 + Math.random() * 55, 8 + Math.random() * 22, Math.random(), 0, Math.PI * 2);
+            ctx.fill();
+          }
+          ctx.fillStyle = '#ffffff';
+          for (let i = 0; i < 220; i++) ctx.fillRect(Math.random() * w, Math.random() * h, 2, 2);
+        });
+        mat = physical({ map: tex, emissiveMap: tex, emissive: 0x8a7dff, emissiveIntensity: 0.45, roughness: 0.2 });
+        break;
+      }
+      case 'lava': {
+        const tex = this.ballCanvasTexture((ctx, w, h) => {
+          ctx.fillStyle = '#2b0d08'; ctx.fillRect(0, 0, w, h);
+          ctx.strokeStyle = '#ff7a1e';
+          ctx.lineWidth = 5;
+          for (let i = 0; i < 22; i++) {
+            ctx.beginPath();
+            let x = Math.random() * w, y = Math.random() * h;
+            ctx.moveTo(x, y);
+            for (let s = 0; s < 5; s++) { x += (Math.random() - 0.5) * 110; y += (Math.random() - 0.5) * 60; ctx.lineTo(x, y); }
+            ctx.stroke();
+          }
+          ctx.fillStyle = 'rgba(255,122,30,0.35)';
+          for (let i = 0; i < 14; i++) { ctx.beginPath(); ctx.arc(Math.random() * w, Math.random() * h, 8 + Math.random() * 22, 0, Math.PI * 2); ctx.fill(); }
+        });
+        mat = physical({ map: tex, emissiveMap: tex, emissive: 0xff6a00, emissiveIntensity: 1.0, roughness: 0.5 });
+        break;
+      }
+      case 'rainbow': {
+        const tex = this.ballCanvasTexture((ctx, w, h) => {
+          const cols = ['#ff3b30', '#ff9500', '#ffd60a', '#32d74b', '#0a84ff', '#bf5af2'];
+          cols.forEach((col, i) => { ctx.fillStyle = col; ctx.fillRect(0, (h / cols.length) * i, w, h / cols.length + 1); });
+          ctx.fillStyle = 'rgba(255,255,255,0.85)';
+          ctx.fillRect(0, h * 0.46, w, h * 0.08);
+        });
+        mat = physical({ map: tex, roughness: 0.28 });
+        break;
+      }
+      case 'classic':
+        mat = physical({ map: this.swirlTexture('#1565d8', '#ffffff'), roughness: 0.16 });
+        break;
+      case 'crimson':
+        mat = physical({ map: this.swirlTexture('#c21430', '#ffd3dc'), roughness: 0.18 });
+        break;
+      case 'neon':
+        mat = physical({ map: this.swirlTexture('#0fce62', '#d6ffe2'), emissive: 0x17c964, emissiveIntensity: 0.55, roughness: 0.25 });
+        break;
+      case 'crystal':
+        mat = physical({ color: def.color, transparent: true, opacity: 0.5, roughness: 0.06, metalness: 0.1, envMapIntensity: 2.2, clearcoat: 1 });
+        break;
+      case 'gold':
+      case 'silver':
+        mat = physical({ color: def.color, metalness: 1, roughness: def.roughness ?? 0.25, envMapIntensity: 1.6 });
+        break;
+      default:
+        mat = physical({ color: def.color, emissive: def.emissive ?? 0x000000, emissiveIntensity: def.emissive ? 0.7 : 0, metalness: def.metalness ?? 0.05, roughness: def.roughness ?? 0.3 });
     }
     this.skinMaterials.set(def.id, mat);
     return mat;
@@ -322,12 +650,103 @@ export class SkyBallGame {
     this.ballMesh.material = this.skinMaterial(def);
   }
 
+  private applyGraphics(quality: GraphicsQuality): void {
+    const dpr = window.devicePixelRatio || 1;
+    if (quality === 'low') {
+      this.renderer.setPixelRatio(1);
+      this.renderer.shadowMap.enabled = false;
+      this.sun.castShadow = false;
+    } else {
+      this.renderer.shadowMap.enabled = true;
+      this.sun.castShadow = true;
+      this.renderer.setPixelRatio(Math.min(dpr, quality === 'medium' ? 1.5 : 2));
+      const s = quality === 'medium' ? 1024 : 2048;
+      this.sun.shadow.mapSize.set(s, s);
+      if (this.sun.shadow.map) { this.sun.shadow.map.dispose(); this.sun.shadow.map = null; }
+    }
+    this.scene.traverse((o) => {
+      if (o instanceof THREE.Mesh) {
+        const mats = Array.isArray(o.material) ? o.material : [o.material];
+        mats.forEach((m) => { m.needsUpdate = true; });
+      }
+    });
+    this.resize();
+  }
+
+  private vibrate(pattern: number | number[]): void {
+    if (!this.progress.data.settings.vibration) return;
+    try { navigator.vibrate?.(pattern); } catch { /* unsupported */ }
+  }
+
+  private previewSkin(id: string): void {
+    this.applySkin(id);
+  }
+
+  private openShop(from: GamePhase): void {
+    this.shopReturn = from;
+    if (from === 'PLAYING') {
+      this.audio.stopMusic();
+      this.audio.setRolling(0);
+    }
+    this.phase = 'BALL_SHOP';
+    this.previewSkin(this.ui.selectedSkinId || this.progress.data.skin);
+    this.ui.renderSkins(this.progress.data);
+    this.ui.setSwitcherVisible('BALL_SHOP');
+    this.audio.click();
+  }
+
+  private closeShop(): void {
+    this.applySkin(this.progress.data.skin);
+    if (this.shopReturn === 'PLAYING') {
+      this.phase = 'PLAYING';
+      this.ui.setSwitcherVisible('PLAYING');
+      this.audio.init();
+      this.audio.startMusic();
+      this.audio.click();
+      this.clock.getDelta();
+    } else {
+      this.phase = 'MAIN_MENU';
+      this.ui.updateMenuStats(this.progress.data, this.mode);
+      this.ui.setSwitcherVisible('MAIN_MENU');
+      this.audio.click();
+    }
+  }
+
+  private openSettings(from: GamePhase): void {
+    this.settingsReturn = from;
+    this.phase = 'SETTINGS';
+    this.ui.refreshToggles(this.progress.data);
+    this.ui.setSwitcherVisible('SETTINGS');
+    this.audio.click();
+  }
+
+  private closeSettings(): void {
+    this.phase = this.settingsReturn;
+    this.ui.setSwitcherVisible(this.settingsReturn);
+    this.audio.click();
+    if (this.settingsReturn === 'PLAYING') {
+      this.audio.init();
+      this.audio.startMusic();
+      this.clock.getDelta();
+    }
+  }
+
+  private startLevel(levelIndex: number): void {
+    if (!this.progress.levelUnlocked(levelIndex)) {
+      this.ui.banner('Level locked', 'Complete the previous level first.');
+      return;
+    }
+    this.levelIndex = levelIndex;
+    this.levelTarget = LEVELS[levelIndex];
+    this.startGame('classic', true);
+  }
+
   private wireUI(): void {
     const ui = this.ui;
     ui.onPlay = (mode) => this.startGame(mode);
     ui.onPause = () => this.pauseGame();
     ui.onResume = () => this.resumeGame();
-    ui.onRestart = () => this.startGame(this.mode);
+    ui.onRestart = () => this.startGame(this.mode, this.levelIndex >= 0);
     ui.onMenu = () => this.toMenu();
     ui.onToggleSound = () => {
       this.audio.init();
@@ -355,13 +774,15 @@ export class SkyBallGame {
     };
     ui.onSkinAction = (id) => {
       this.audio.init(); this.audio.click();
+      const def = SKINS.find((s) => s.id === id);
       const owned = this.progress.data.unlocked.includes(id);
       if (!owned) {
         if (this.progress.buySkin(id)) {
           this.audio.star();
-          ui.banner('Skin unlocked!', SKINS.find((s) => s.id === id)?.name ?? '');
+          this.vibrate([30, 40, 30]);
+          ui.banner('Skin unlocked!', def?.name ?? '');
         } else {
-          ui.banner('Not enough gems', 'Collect more gems in a run.');
+          ui.banner(`Not enough ${def?.currency ?? 'gems'}`, 'Collect more in your runs.');
           return;
         }
       } else {
@@ -371,6 +792,58 @@ export class SkyBallGame {
       ui.renderSkins(this.progress.data);
       ui.updateMenuStats(this.progress.data, this.mode);
     };
+    ui.onSkinPreview = (id) => this.previewSkin(id);
+    ui.onOpenShop = () => this.openShop(this.phase === 'PLAYING' ? 'PLAYING' : 'MAIN_MENU');
+    ui.onCloseShop = () => this.closeShop();
+    ui.onOpenSettings = () => this.openSettings(this.phase === 'PAUSED' ? 'PAUSED' : 'MAIN_MENU');
+    ui.onCloseSettings = () => this.closeSettings();
+    ui.onLevelSelect = (index) => this.startLevel(index);
+    ui.onQuality = (q) => {
+      this.progress.data.settings.quality = q;
+      this.progress.save();
+      this.applyGraphics(q);
+      ui.refreshToggles(this.progress.data);
+    };
+    ui.onCameraSens = (v) => {
+      this.progress.data.settings.cameraSens = v;
+      this.cameraCtl.sensitivity = v;
+      this.progress.save();
+    };
+    ui.onControlSens = (v) => {
+      this.progress.data.settings.controlSens = v;
+      this.controlSens = v;
+      this.progress.save();
+    };
+    ui.onVibration = () => {
+      this.progress.data.settings.vibration = !this.progress.data.settings.vibration;
+      this.progress.save();
+      ui.refreshToggles(this.progress.data);
+      if (this.progress.data.settings.vibration) this.vibrate(40);
+    };
+    ui.onFullscreen = () => {
+      const on = !document.fullscreenElement;
+      try {
+        if (on) void document.documentElement.requestFullscreen?.();
+        else void document.exitFullscreen?.();
+      } catch { /* unsupported */ }
+      window.setTimeout(() => ui.refreshToggles(this.progress.data), 350);
+    };
+    // Drag to spin the preview ball in the shop.
+    let shopLastX = 0;
+    let shopDragId: number | null = null;
+    this.container.addEventListener('pointerdown', (e) => {
+      if (this.phase !== 'BALL_SHOP') return;
+      shopDragId = e.pointerId;
+      shopLastX = e.clientX;
+    });
+    this.container.addEventListener('pointermove', (e) => {
+      if (this.phase !== 'BALL_SHOP' || e.pointerId !== shopDragId) return;
+      this.shopSpin += (e.clientX - shopLastX) * 0.02;
+      shopLastX = e.clientX;
+    });
+    const shopEnd = (e: PointerEvent) => { if (e.pointerId === shopDragId) shopDragId = null; };
+    this.container.addEventListener('pointerup', shopEnd);
+    this.container.addEventListener('pointercancel', shopEnd);
     this.input.onPauseKey = () => {
       if (this.phase === 'PLAYING') this.pauseGame();
       else if (this.phase === 'PAUSED') this.resumeGame();
@@ -403,6 +876,8 @@ export class SkyBallGame {
     this.gemPoints = 0;
     this.bonusPoints = 0;
     this.gemsRun = 0;
+    this.coinsRun = 0;
+    this.levelDone = false;
     this.combo = 0;
     this.comboTimer = 0;
     this.invuln = 0;
@@ -416,16 +891,21 @@ export class SkyBallGame {
     this.cameraCtl.snap(START);
   }
 
-  private startGame(mode: GameMode): void {
+  private startGame(mode: GameMode, keepLevel = false): void {
     this.audio.init();
     this.mode = mode;
     this.ui.selectedMode = mode;
+    if (!keepLevel) { this.levelTarget = 0; this.levelIndex = -1; }
     this.resetCourse();
     this.phase = 'PLAYING';
     this.ui.setSwitcherVisible('PLAYING');
     this.audio.countGo();
     this.audio.startMusic();
-    this.ui.banner(MODE_INFO[mode].title, MODE_INFO[mode].objective);
+    if (keepLevel && this.levelTarget > 0) {
+      this.ui.banner(`LEVEL ${this.levelIndex + 1}`, `Reach ${this.levelTarget} m!`);
+    } else {
+      this.ui.banner(MODE_INFO[mode].title, MODE_INFO[mode].objective);
+    }
   }
 
   private pauseGame(): void {
@@ -450,7 +930,7 @@ export class SkyBallGame {
   private bankRun(): boolean {
     if (this.banked) return false;
     this.banked = true;
-    this.progress.addGems(this.gemsRun);
+    this.progress.bankRun(this.gemsRun, this.coinsRun, this.distance);
     return this.progress.recordScore(this.mode, this.currentScore());
   }
 
@@ -480,6 +960,7 @@ export class SkyBallGame {
       score: this.currentScore(),
       dist: Math.floor(this.distance),
       gems: this.gemsRun,
+      coins: this.coinsRun,
       best: this.progress.data.bestByMode[this.mode],
       newBest,
       mode: this.mode,
@@ -529,7 +1010,9 @@ export class SkyBallGame {
       this.ui.refreshToggles(this.progress.data);
     }
 
-    if (this.phase !== 'PAUSED') {
+    const frozen = this.phase === 'PAUSED' || (this.phase === 'SETTINGS' && this.settingsReturn === 'PAUSED');
+    if (this.podium) this.podium.visible = this.phase === 'MAIN_MENU' || this.phase === 'BALL_SHOP';
+    if (!frozen) {
       this.elapsed += dt;
       this.course.update(dt, this.elapsed, ballPos.z);
       this.particles.update(dt);
@@ -541,8 +1024,15 @@ export class SkyBallGame {
 
       if (this.phase === 'MAIN_MENU') {
         this.ballSpin.rotation.y += dt * 0.8;
-        ballPos.y = START.y + Math.sin(this.elapsed * 1.6) * 0.06;
+        ballPos.y = 0.86 + Math.sin(this.elapsed * 1.6) * 0.04;
         this.cameraCtl.update(dt, ballPos, 0, 0, true, this.elapsed);
+      } else if (this.phase === 'BALL_SHOP') {
+        ballPos.y = 0.86;
+        this.ballSpin.rotation.y += dt * 0.5 + this.shopSpin;
+        this.shopSpin *= Math.exp(-dt * 4);
+        this.tmp.set(ballPos.x + 2.4, ballPos.y + 1.2, ballPos.z + 3.6);
+        this.camera.position.lerp(this.tmp, 1 - Math.exp(-dt * 4));
+        this.camera.lookAt(ballPos.x, ballPos.y + 0.15, ballPos.z);
       } else if (this.phase === 'PLAYING') {
         this.updatePlaying(dt);
       } else if (this.phase === 'FALLING') {
@@ -582,6 +1072,8 @@ export class SkyBallGame {
   private updatePlaying(dt: number): void {
     const ballPos = this.ballGroup.position;
     const input = this.input.read();
+    input.axisX = Math.max(-1, Math.min(1, input.axisX * this.controlSens));
+    this.ball.cruiseSpeed = 10.5 + Math.min(5, this.distance / 500);
 
     // Physics in substeps to avoid tunnelling at boost speed.
     const steps = dt > 0.02 ? 3 : 2;
@@ -648,6 +1140,7 @@ export class SkyBallGame {
       this.invuln = 0.9;
       this.combo = 0; this.comboTimer = 0;
       this.audio.hit();
+      this.vibrate(70);
       this.cameraCtl.addShake(0.4);
       this.particles.burst(ballPos, 0xff5a5a, 18, 3.4, 0.5, 2.4);
     }
@@ -662,15 +1155,25 @@ export class SkyBallGame {
       if (dx * dx + dy * dy + dz * dz < 1.35 * 1.35) {
         c.taken = true;
         c.mesh.visible = false;
-        this.gemsRun += c.value;
         this.combo = this.time - this.lastGemAt < 2.5 ? Math.min(this.combo + 1, 8) : 1;
         this.lastGemAt = this.time;
         this.comboTimer = 2.5;
-        const points = c.value * 10 * Math.min(this.combo, 5);
+        const mult = Math.min(this.combo, 5);
+        let points: number;
+        if (c.kind === 'coin') {
+          this.coinsRun += c.value;
+          points = 15 * mult;
+          this.audio.coin();
+          this.vibrate(15);
+        } else {
+          this.gemsRun += c.value;
+          points = c.value * 10 * mult;
+          if (c.kind === 'star') this.audio.star(); else this.audio.gem(this.combo);
+          this.vibrate(12);
+        }
         this.gemPoints += points;
-        const color = c.kind === 'star' ? 0xffd84d : c.kind === 'purple' ? 0x9d71ff : 0x3aa0ff;
+        const color = c.kind === 'star' || c.kind === 'coin' ? 0xffc928 : c.kind === 'purple' ? 0xa34bff : 0x3aa0ff;
         this.particles.burst(this.tmp, color, 16, 3, 0.55, 2.6);
-        if (c.kind === 'star') this.audio.star(); else this.audio.gem(this.combo);
         this.popupAt(this.tmp, `+${points}`, c.kind);
       }
     }
@@ -712,6 +1215,16 @@ export class SkyBallGame {
     } else if (this.mode === 'checkpoint') {
       progress01 = (this.distance % 410) / 410;
       objective = 'Reach the next flag!';
+    } else if (this.levelTarget > 0) {
+      progress01 = this.distance / this.levelTarget;
+      objective = `Level ${this.levelIndex + 1}: ${Math.floor(this.distance)} / ${this.levelTarget} m`;
+      if (!this.levelDone && this.distance >= this.levelTarget) {
+        this.levelDone = true;
+        const stars = 1 + (this.gemsRun >= 12 ? 1 : 0) + (this.currentScore() >= this.levelTarget * 1.25 ? 1 : 0);
+        this.progress.recordLevel(this.levelIndex, stars);
+        this.bonusPoints += 500;
+        this.gameOver(true, 'LEVEL COMPLETE!');
+      }
     }
     if (this.phase === 'PLAYING' && this.timerLeft !== null && this.timerLeft <= 0) {
       this.gameOver(false, 'TIME UP!');
@@ -721,7 +1234,7 @@ export class SkyBallGame {
       const biNow = biomeIndexAt(this.distance);
       const toNextBiome = Math.ceil(BIOME_LENGTH - (this.distance % BIOME_LENGTH));
       const biomeText = `${BIOMES[biNow].name} · ${toNextBiome}m to ${BIOMES[(biNow + 1) % BIOMES.length].name}`;
-      this.ui.updateHUD(this.currentScore(), Math.floor(this.distance), this.gemsRun, this.combo, objective, progress01, timerText, biomeText);
+      this.ui.updateHUD(this.currentScore(), Math.floor(this.distance), this.progress.data.totalGems + this.gemsRun, this.combo, objective, progress01, timerText, biomeText);
     }
 
     this.cameraCtl.update(dt, ballPos, this.ball.vel.y, Math.max(this.boostAmount, boosting ? 0.8 : 0), false, this.elapsed);

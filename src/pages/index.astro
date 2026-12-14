@@ -8,7 +8,7 @@ import '../styles/game.css';
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
     <title>Sky Ball 3D — Roll the Sky Arcade Game</title>
     <meta name="description" content="Sky Ball 3D is a fast, colorful endless arcade game. Roll across floating platforms above the clouds, dodge obstacles, grab gems and chase your best distance." />
-    <meta name="theme-color" content="#246bce" />
+    <meta name="theme-color" content="#1685f9" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta property="og:title" content="Sky Ball 3D" />
     <meta property="og:description" content="Roll across floating platforms above the clouds. How far can you go?" />
@@ -23,33 +23,37 @@ import '../styles/game.css';
     <!-- HUD -->
     <div id="hud" class="hidden" aria-live="off">
       <div class="hud-top">
-        <div class="hud-left">
-          <div class="hud-pill">
-            <span class="hud-score-label">SCORE</span>
-            <span id="hud-score">0</span>
-            <span id="hud-dist">0 m</span>
-          </div>
-          <div id="hud-combo" class="hidden">COMBO x2</div>
+        <div class="hud-score-pill">
+          <svg viewBox="0 0 24 24" class="hud-star" aria-hidden="true"><path d="M12 2.5l2.9 6.2 6.8.8-5 4.7 1.3 6.7L12 17.6l-6 3.3 1.3-6.7-5-4.7 6.8-.8z" fill="#ffc928"/></svg>
+          <span class="hud-score-txt"><span class="hud-score-label">SCORE</span><span id="hud-score">0</span></span>
         </div>
         <div class="hud-center">
           <div id="hud-objective">Roll as far as you can!</div>
+          <div class="hud-progress-wrap">
+            <div class="hud-progress"><div id="hud-progress-fill"></div></div>
+            <svg viewBox="0 0 24 24" class="hud-flag" aria-hidden="true"><rect x="2" y="2" width="20" height="20" rx="3" fill="#fff"/><path d="M2 2h5v5H2zM12 2h5v5h-5zM2 12h5v5H2zM12 12h5v5h-5z" fill="#14243d"/><path d="M17 2h5v5h-5zM7 12h5v5H7z" fill="#14243d"/></svg>
+          </div>
           <div id="hud-timer-wrap" class="hidden">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.6 1.6M9 2.5h6"/></svg>
             <span id="hud-timer">1:30</span>
           </div>
-          <div class="hud-progress"><div id="hud-progress-fill"></div></div>
-          <div id="hud-biome" class="hud-biome">Sky Fields</div>
+          <div class="hud-dist-row">
+            <span id="hud-dist" class="hud-dist-pill">0 m</span>
+            <span id="hud-biome" class="hud-biome">Sky Fields</span>
+          </div>
         </div>
         <div class="hud-right">
-          <div class="hud-pill hud-gems-pill">
-            <svg viewBox="0 0 24 24" class="gem-icon" aria-hidden="true"><path d="M12 2 L20 9 L12 22 L4 9 Z" fill="#3aa0ff"/><path d="M12 2 L16 9 L12 22 L8 9 Z" fill="#7cc4ff"/><path d="M4 9 H20" stroke="#bfe3ff" stroke-width="1.6"/></svg>
+          <div class="hud-gems-pill">
+            <svg viewBox="0 0 24 24" class="gem-icon" aria-hidden="true"><path d="M12 2 L20 9 L12 22 L4 9 Z" fill="#c44dff"/><path d="M12 2 L16 9 L12 22 L8 9 Z" fill="#e09dff"/><path d="M4 9 H20" stroke="#f3d9ff" stroke-width="1.6"/></svg>
             <span id="hud-gems">0</span>
+            <button id="hud-gems-plus" class="plus-btn" aria-label="Open ball shop">+</button>
           </div>
           <button id="btn-pause" class="icon-btn" aria-label="Pause game">
             <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5.5" y="4" width="4.6" height="16" rx="1.6"/><rect x="13.9" y="4" width="4.6" height="16" rx="1.6"/></svg>
           </button>
         </div>
       </div>
+      <div id="hud-combo" class="hidden">COMBO x2</div>
     </div>
 
     <div id="banner" aria-hidden="true">
@@ -58,135 +62,227 @@ import '../styles/game.css';
     </div>
     <div id="popups" aria-hidden="true"></div>
 
-    <!-- Touch controls: floating joystick (drag to roll) + JUMP. No arrow pads. -->
+    <!-- Touch controls: left / jump / right -->
     <div id="touch-controls" class="hidden">
-      <div id="joystick" class="joystick" role="application" aria-label="Roll joystick. Drag to move the ball.">
-        <div id="joystick-knob" class="joystick-knob"></div>
-      </div>
-      <button id="touch-jump" class="touch-btn touch-jump" aria-label="Jump">JUMP</button>
+      <button id="touch-left" class="touch-arrow touch-left" aria-label="Steer left">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15.5 4.5 L8 12 l7.5 7.5" fill="none" stroke="#fff" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </button>
+      <button id="touch-jump" class="touch-arrow touch-jump" aria-label="Jump">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 15.5 L12 8 l7.5 7.5" fill="none" stroke="#fff" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M4.5 20 L12 12.5 L19.5 20" fill="none" stroke="#fff" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" opacity=".75"/></svg>
+      </button>
+      <button id="touch-right" class="touch-arrow touch-right" aria-label="Steer right">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.5 4.5 L16 12 l-7.5 7.5" fill="none" stroke="#fff" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </button>
     </div>
 
     <!-- Main menu -->
     <section id="main-menu" class="overlay hidden" aria-label="Main menu">
       <div class="menu-topbar">
-        <div class="chip">
-          <svg viewBox="0 0 24 24" fill="#ffd84d" aria-hidden="true"><path d="M12 2.5l2.9 6.2 6.8.8-5 4.7 1.3 6.7L12 17.6l-6 3.3 1.3-6.7-5-4.7 6.8-.8z"/></svg>
-          <span><span class="chip-label">Best&nbsp;</span><span id="menu-best">0</span></span>
+        <div class="player-pill">
+          <span class="avatar">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8.2" r="4.2" fill="#fff"/><path d="M3.5 20.5c1.6-3.6 4.8-5.4 8.5-5.4s6.9 1.8 8.5 5.4z" fill="#fff"/></svg>
+          </span>
+          <span class="player-meta">
+            <span class="player-name">Player</span>
+            <span class="player-level-row">
+              <svg viewBox="0 0 24 24" class="star-icon-sm" aria-hidden="true"><path d="M12 2.5l2.9 6.2 6.8.8-5 4.7 1.3 6.7L12 17.6l-6 3.3 1.3-6.7-5-4.7 6.8-.8z" fill="#ffc928"/></svg>
+              <span id="menu-level">Lv. 1</span>
+              <span class="level-bar"><span id="menu-level-bar"></span></span>
+            </span>
+            <span class="player-best">Best <span id="menu-best">0</span></span>
+          </span>
         </div>
-        <div class="chip">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 L20 9 L12 22 L4 9 Z" fill="#3aa0ff"/><path d="M12 2 L16 9 L12 22 L8 9 Z" fill="#7cc4ff"/></svg>
-          <span id="menu-gems-count">0</span>
+        <div class="currency-stack">
+          <div class="currency-pill">
+            <svg viewBox="0 0 24 24" class="gem-icon" aria-hidden="true"><path d="M12 2 L20 9 L12 22 L4 9 Z" fill="#c44dff"/><path d="M12 2 L16 9 L12 22 L8 9 Z" fill="#e09dff"/><path d="M4 9 H20" stroke="#f3d9ff" stroke-width="1.6"/></svg>
+            <span id="menu-gems-count">0</span>
+            <button id="menu-gems-plus" class="plus-btn" aria-label="Open ball shop">+</button>
+          </div>
+          <div class="currency-pill">
+            <svg viewBox="0 0 24 24" class="coin-icon" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="#ffc928"/><circle cx="12" cy="12" r="7" fill="#ffd84d"/><path d="M12 7.5l1.4 2.9 3.2.4-2.3 2.2.6 3.1L12 14.6l-2.9 1.5.6-3.1-2.3-2.2 3.2-.4z" fill="#e8960c"/></svg>
+            <span id="menu-coins-count">0</span>
+            <button id="menu-coins-plus" class="plus-btn" aria-label="Open ball shop">+</button>
+          </div>
         </div>
       </div>
 
       <div class="logo-wrap">
         <div class="logo">SKY <span class="accent">BALL</span></div>
-        <div class="logo-badge">3 D &nbsp;ROLL&nbsp; &amp; &nbsp;ROLL</div>
+        <svg class="logo-swoosh" viewBox="0 0 320 60" aria-hidden="true"><ellipse cx="160" cy="34" rx="150" ry="17" fill="none" stroke="#ffd84d" stroke-width="9" transform="rotate(-6 160 34)"/><ellipse cx="160" cy="34" rx="150" ry="17" fill="none" stroke="#31dfff" stroke-width="4" transform="rotate(-6 160 34) translate(0 -7)"/></svg>
       </div>
 
       <div class="menu-bottom">
         <button id="btn-play" class="btn-play">
           <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4.8v14.4c0 .9 1 1.5 1.8 1L20 13a1.25 1.25 0 0 0 0-2L8.8 3.8C8 3.3 7 3.9 7 4.8z"/></svg>
-          PLAY
+          Play
         </button>
-
-        <div class="mode-grid" role="group" aria-label="Game mode">
-          <button class="mode-card active" data-mode="classic">
-            <svg viewBox="0 0 24 24" fill="none" stroke="#ffd84d" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M4.5 13.5 Q12 9.5 19.5 12.5" stroke="#fff"/><path d="M6.5 17.5 Q12 14.5 17.5 16.5" stroke="#fff"/></svg>
-            <span class="mode-title">Classic</span>
-            <span class="mode-desc">How far can you roll?</span>
+        <div class="menu-nav">
+          <button id="btn-levels" class="nav-card">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h14v2h3v3a5 5 0 0 1-5 5h-.4A6 6 0 0 1 13 15.9V18h4v3H7v-3h4v-2.1A6 6 0 0 1 7.4 13H7a5 5 0 0 1-5-5V5h3V3zm0 4H4v1a3 3 0 0 0 3 3V7zm14 0v4a3 3 0 0 0 3-3V7h-3z" fill="#ffd84d" transform="scale(.92) translate(1,1)"/></svg>
+            <span>Levels</span>
           </button>
-          <button class="mode-card" data-mode="time">
-            <svg viewBox="0 0 24 24" fill="none" stroke="#7cc4ff" stroke-width="2" aria-hidden="true"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.6 1.6M9 2.5h6" stroke="#fff"/></svg>
-            <span class="mode-title">Time Challenge</span>
-            <span class="mode-desc">Reach 1,200 m in 90 s</span>
+          <button id="btn-skins" class="nav-card">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="#fff"/><path d="M12 3a9 9 0 0 1 0 18z" fill="#2f8bff"/><path d="M4.8 9.5h14.4M4.8 14.5h14.4" stroke="#2f8bff" stroke-width="1.6"/></svg>
+            <span>Balls</span>
           </button>
-          <button class="mode-card" data-mode="gems">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 L20 9 L12 22 L4 9 Z" fill="#3aa0ff"/><path d="M12 2 L16 9 L12 22 L8 9 Z" fill="#7cc4ff"/><path d="M4 9 H20" stroke="#bfe3ff" stroke-width="1.4"/></svg>
-            <span class="mode-title">Gem Rush</span>
-            <span class="mode-desc">Grab 30 gems in 60 s</span>
-          </button>
-          <button class="mode-card" data-mode="checkpoint">
-            <svg viewBox="0 0 24 24" fill="none" stroke="#2fe0a8" stroke-width="2" aria-hidden="true"><path d="M6 21V4" stroke="#fff"/><path d="M6 4.5 L19 8 L6 12.5 Z" fill="#2fe0a8" stroke="none"/></svg>
-            <span class="mode-title">Checkpoint</span>
-            <span class="mode-desc">Beat the clock to flags</span>
+          <button id="btn-settings" class="nav-card">
+            <svg viewBox="0 0 24 24" fill="#fff" aria-hidden="true"><path d="M19.4 13a7.5 7.5 0 0 0 0-2l2-1.6-2-3.4-2.4 1a7.6 7.6 0 0 0-1.7-1L14.9 3H9.1L8.7 6A7.6 7.6 0 0 0 7 7L4.6 6l-2 3.4L4.6 11a7.5 7.5 0 0 0 0 2l-2 1.6 2 3.4 2.4-1a7.6 7.6 0 0 0 1.7 1l.4 3h5.8l.4-3a7.6 7.6 0 0 0 1.7-1l2.4 1 2-3.4-2-1.6zM12 15.5A3.5 3.5 0 1 1 12 8.5a3.5 3.5 0 0 1 0 7z"/></svg>
+            <span>Settings</span>
           </button>
         </div>
-
-        <div class="menu-btns">
-          <button id="btn-skins" class="menu-row-btn">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5" fill="#2f8bff"/><path d="M4.5 13.5 Q12 9.5 19.5 12.5" stroke="#fff" stroke-width="2" fill="none"/></svg>
-            Ball Skins
-          </button>
-          <button id="btn-settings" class="menu-row-btn">
-            <svg viewBox="0 0 24 24" fill="#fff" aria-hidden="true"><path d="M12 8.2A3.8 3.8 0 1 0 12 15.8 3.8 3.8 0 0 0 12 8.2zm9.4 5.1.1 2-2 1.6-1.8-1a8 8 0 0 1-1.7 1L15.7 18H9.3l-.3-2.1a8 8 0 0 1-1.7-1l-1.8 1-2-1.6.1-2A8 8 0 0 1 2.1 12 8 8 0 0 1 3.6 9.7l-.1-2 2-1.6 1.8 1a8 8 0 0 1 1.7-1L9.3 4h5.4l.3 2.1a8 8 0 0 1 1.7 1l1.8-1 2 1.6-.1 2a8 8 0 0 1 1.5 2.3 8 8 0 0 1-.5 1.3z" transform="scale(.92) translate(1,1)"/></svg>
-            Settings
-          </button>
-        </div>
-        <p class="controls-hint">WASD / Arrow keys to roll &middot; Space to jump &middot; Drag to steer &middot; P to pause</p>
+        <p class="controls-hint">Auto-roll is on — steer with A/D or ‹ ›, SPACE to jump, drag to steer, P to pause</p>
       </div>
     </section>
 
-    <!-- Skins panel -->
-    <section id="skins-panel" class="overlay center hidden" aria-label="Ball skins">
-      <div class="panel">
-        <div class="skins-head">
-          <h2>Ball Skins</h2>
-          <div class="chip">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 L20 9 L12 22 L4 9 Z" fill="#3aa0ff"/><path d="M12 2 L16 9 L12 22 L8 9 Z" fill="#7cc4ff"/></svg>
+    <!-- Levels + modes -->
+    <section id="levels-panel" class="overlay center hidden" aria-label="Select level">
+      <div class="panel panel-wide">
+        <div class="panel-head">
+          <button id="levels-close" class="back-btn" aria-label="Back">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15.5 4.5 L8 12 l7.5 7.5" fill="none" stroke="#fff" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </button>
+          <h2>Select Level</h2>
+          <span class="head-gems">
+            <svg viewBox="0 0 24 24" class="gem-icon" aria-hidden="true"><path d="M12 2 L20 9 L12 22 L4 9 Z" fill="#c44dff"/><path d="M12 2 L16 9 L12 22 L8 9 Z" fill="#e09dff"/></svg>
+            <span id="levels-gems-count">0</span>
+          </span>
+        </div>
+        <div class="mode-chips" role="group" aria-label="Game mode for Play">
+          <button class="mode-chip active" data-mode="classic">Classic</button>
+          <button class="mode-chip" data-mode="time">Time Attack</button>
+          <button class="mode-chip" data-mode="gems">Gem Rush</button>
+          <button class="mode-chip" data-mode="checkpoint">Checkpoint</button>
+        </div>
+        <div id="levels-grid"></div>
+        <p class="panel-hint">Reach a level's distance to earn its stars and unlock the next level. The mode above applies to the big Play button; levels always run in Classic.</p>
+      </div>
+    </section>
+
+    <!-- Ball skins shop -->
+    <section id="skins-panel" class="overlay shop hidden" aria-label="Ball skins shop">
+      <div class="shop-head">
+        <button id="skins-close" class="back-btn" aria-label="Back to menu">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15.5 4.5 L8 12 l7.5 7.5" fill="none" stroke="#fff" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </button>
+        <h2>Ball Skins</h2>
+        <div class="shop-balances">
+          <span class="currency-pill small">
+            <svg viewBox="0 0 24 24" class="gem-icon" aria-hidden="true"><path d="M12 2 L20 9 L12 22 L4 9 Z" fill="#c44dff"/><path d="M12 2 L16 9 L12 22 L8 9 Z" fill="#e09dff"/></svg>
             <span id="skins-gems-count">0</span>
-          </div>
+          </span>
+          <span class="currency-pill small">
+            <svg viewBox="0 0 24 24" class="coin-icon" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="#ffc928"/><circle cx="12" cy="12" r="7" fill="#ffd84d"/></svg>
+            <span id="skins-coins-count">0</span>
+          </span>
         </div>
+      </div>
+      <div class="shop-body">
         <div id="skins-grid"></div>
-        <p class="controls-hint" style="margin-top:14px">Collect blue gems, rare purple gems and golden stars to unlock new balls.</p>
-        <button id="skins-close" class="btn-ghost">Close</button>
+        <div class="shop-preview-spacer" aria-hidden="true"></div>
+        <div class="shop-info">
+          <div id="skin-preview-name" class="skin-preview-name">Classic Blue</div>
+          <span id="skin-preview-rarity" class="rarity-badge rarity-common">Common</span>
+          <ul id="skin-preview-perks" class="skin-perks"></ul>
+          <button id="skin-action-btn" class="btn-shop-action">Equip</button>
+          <p class="shop-hint">Drag the ball to spin the preview. Gems and coins are earned in-game.</p>
+        </div>
       </div>
     </section>
 
-    <!-- Settings panel -->
+    <!-- Settings -->
     <section id="settings-panel" class="overlay center hidden" aria-label="Settings">
       <div class="panel">
+        <button id="settings-close" class="panel-x" aria-label="Close settings">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" stroke="#fff" stroke-width="3" stroke-linecap="round"/></svg>
+        </button>
         <h2>Settings</h2>
-        <button id="set-sound" class="toggle-btn on"><span>Sound effects</span><span class="toggle-state">ON</span></button>
-        <button id="set-music" class="toggle-btn on"><span>Music</span><span class="toggle-state">ON</span></button>
+        <button id="set-sound" class="toggle-btn on"><span class="toggle-label">Sound Effects</span><span class="toggle-state">ON</span></button>
+        <button id="set-music" class="toggle-btn on"><span class="toggle-label">Music</span><span class="toggle-state">ON</span></button>
+        <div class="set-row">
+          <span class="toggle-label">Graphics Quality</span>
+          <div class="quality-seg" role="group" aria-label="Graphics quality">
+            <button class="quality-btn" data-q="low">Low</button>
+            <button class="quality-btn" data-q="medium">Med</button>
+            <button class="quality-btn active" data-q="high">High</button>
+          </div>
+        </div>
+        <div class="set-row slider-row">
+          <span class="toggle-label">Camera Sensitivity</span>
+          <input id="set-camera" type="range" min="40" max="200" value="100" aria-label="Camera sensitivity" />
+          <span id="set-camera-val" class="slider-val">100%</span>
+        </div>
+        <div class="set-row slider-row">
+          <span class="toggle-label">Control Sensitivity</span>
+          <input id="set-control" type="range" min="40" max="200" value="100" aria-label="Control sensitivity" />
+          <span id="set-control-val" class="slider-val">100%</span>
+        </div>
+        <button id="set-vibration" class="toggle-btn on"><span class="toggle-label">Vibration</span><span class="toggle-state">ON</span></button>
+        <button id="set-fullscreen" class="toggle-btn"><span class="toggle-label">Fullscreen</span><span class="toggle-state">OFF</span></button>
         <div class="how-to">
           <h3>How to play</h3>
-          <p><b>Roll:</b> WASD or arrow keys on desktop. On mobile, drag the on-screen joystick (or swipe anywhere) to steer the ball.</p>
-          <p><b>Jump:</b> Space or the JUMP button. Time it to clear gaps, bounce pads launch you sky-high.</p>
-          <p><b>Watch out:</b> spinning bars, moving blocks, hammers and barriers knock you back. Disappearing tiles blink before they vanish, crumbling tiles break under you.</p>
-          <p><b>Boost:</b> dark pads with yellow chevrons launch you forward. Green flags are checkpoints worth +250.</p>
+          <p>The ball auto-rolls forward — steer it! <b>A/D</b> or arrow keys on desktop, <b>‹ ›</b> buttons or drag on mobile. <b>SPACE</b> or the glowing <b>^ button</b> jumps. <b>W</b> speeds up, <b>S</b> brakes.</p>
+          <p>Dodge striped sweepers, hammers and barriers. Grab purple gems, gold coins and stars, ride cyan chevron boost pads, and pass through checkpoint arches for bonuses.</p>
         </div>
         <button id="btn-reset-progress" class="btn-danger">Reset progress</button>
-        <button id="settings-close" class="btn-ghost">Close</button>
       </div>
     </section>
 
     <!-- Pause -->
     <section id="pause-menu" class="overlay center hidden" aria-label="Paused">
-      <div class="panel">
-        <h2>Paused</h2>
-        <button id="btn-resume" class="btn-primary">Resume</button>
-        <button id="btn-restart-pause" class="btn-ghost">Restart</button>
-        <button id="pause-sound" class="toggle-btn on"><span>Sound effects</span><span class="toggle-state">ON</span></button>
-        <button id="pause-music" class="toggle-btn on"><span>Music</span><span class="toggle-state">ON</span></button>
-        <button id="btn-menu-pause" class="btn-ghost">Main menu</button>
+      <div class="panel panel-pause">
+        <h2><span class="pause-title-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5.5" y="4" width="4.6" height="16" rx="1.6" fill="#fff"/><rect x="13.9" y="4" width="4.6" height="16" rx="1.6" fill="#fff"/></svg></span> PAUSED</h2>
+        <div id="pause-mode-label" class="panel-sub">Classic</div>
+        <button id="btn-resume" class="btn-game btn-green">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.8v14.4c0 .9 1 1.5 1.8 1L20 13a1.25 1.25 0 0 0 0-2L8.8 3.8C8 3.3 7 3.9 7 4.8z" fill="#fff"/></svg>
+          Resume
+        </button>
+        <button id="btn-restart-pause" class="btn-game btn-blue">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5V1.8L7.4 5.6 12 9.4V6.2a5.8 5.8 0 1 1-5.8 5.8H4A8 8 0 1 0 12 5z" fill="#fff"/></svg>
+          Restart
+        </button>
+        <button id="btn-settings-pause" class="btn-game btn-blue">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19.4 13a7.5 7.5 0 0 0 0-2l2-1.6-2-3.4-2.4 1a7.6 7.6 0 0 0-1.7-1L14.9 3H9.1L8.7 6A7.6 7.6 0 0 0 7 7L4.6 6l-2 3.4L4.6 11a7.5 7.5 0 0 0 0 2l-2 1.6 2 3.4 2.4-1a7.6 7.6 0 0 0 1.7 1l.4 3h5.8l.4-3a7.6 7.6 0 0 0 1.7-1l2.4 1 2-3.4-2-1.6zM12 15.5A3.5 3.5 0 1 1 12 8.5a3.5 3.5 0 0 1 0 7z" fill="#fff"/></svg>
+          Settings
+        </button>
+        <button id="btn-menu-pause" class="btn-game btn-purple">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l9 8h-3v9h-5v-6H11v6H6v-9H3z" fill="#fff"/></svg>
+          Main Menu
+        </button>
+        <div class="pause-audio-row">
+          <button id="pause-music" class="toggle-btn on compact"><span class="toggle-label">Music</span><span class="toggle-state">ON</span></button>
+          <button id="pause-sound" class="toggle-btn on compact"><span class="toggle-label">SFX</span><span class="toggle-state">ON</span></button>
+        </div>
       </div>
     </section>
 
     <!-- Game over -->
     <section id="gameover-menu" class="overlay center hidden" aria-label="Game over">
-      <div class="panel">
-        <h1 id="go-title">GAME OVER</h1>
-        <div id="go-mode">Classic</div>
+      <div class="panel panel-gameover">
+        <div class="go-ribbon-wrap">
+          <svg viewBox="0 0 24 24" class="go-crown" aria-hidden="true"><path d="M3 18h18l-1.6-9.2L14 12l-2-6.5L10 12 4.6 8.8 3 18zm0 2h18v1.6H3z" fill="#ffc928"/></svg>
+          <div class="go-ribbon"><h1 id="go-title">GAME OVER</h1></div>
+        </div>
+        <div id="go-mode" class="panel-sub">Classic</div>
         <span id="go-newbest" class="hidden">NEW BEST!</span>
+        <div class="go-score-label">SCORE</div>
+        <div id="go-score" class="go-score-big">0</div>
+        <div class="go-best-row">
+          <svg viewBox="0 0 24 24" class="crown-sm" aria-hidden="true"><path d="M3 18h18l-1.6-9.2L14 12l-2-6.5L10 12 4.6 8.8 3 18z" fill="#ffc928"/></svg>
+          <span>BEST&nbsp;&nbsp;<b id="go-best">0</b></span>
+        </div>
         <div class="stat-rows">
-          <div class="stat-box highlight"><div class="stat-value" id="go-score">0</div><div class="stat-label">Score</div></div>
           <div class="stat-box"><div class="stat-value" id="go-dist">0 m</div><div class="stat-label">Distance</div></div>
           <div class="stat-box"><div class="stat-value" id="go-gems">0</div><div class="stat-label">Gems</div></div>
-          <div class="stat-box"><div class="stat-value" id="go-best">0</div><div class="stat-label">Best score</div></div>
+          <div class="stat-box"><div class="stat-value" id="go-coins">0</div><div class="stat-label">Coins</div></div>
         </div>
-        <button id="btn-restart-go" class="btn-primary">Play again</button>
-        <button id="btn-menu-go" class="btn-ghost">Main menu</button>
+        <button id="btn-restart-go" class="btn-game btn-green">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5V1.8L7.4 5.6 12 9.4V6.2a5.8 5.8 0 1 1-5.8 5.8H4A8 8 0 1 0 12 5z" fill="#fff"/></svg>
+          Play Again
+        </button>
+        <button id="btn-menu-go" class="btn-game btn-purple">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l9 8h-3v9h-5v-6H11v6H6v-9H3z" fill="#fff"/></svg>
+          Main Menu
+        </button>
       </div>
     </section>
 

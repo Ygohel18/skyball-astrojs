@@ -73,6 +73,136 @@ function starGeometry(): THREE.ExtrudeGeometry {
   return geo;
 }
 
+function canvasTexture(w: number, h: number, draw: (ctx: CanvasRenderingContext2D) => void): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = w; c.height = h;
+  draw(c.getContext('2d')!);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return tex;
+}
+
+function trackTopTexture(): THREE.CanvasTexture {
+  const tex = canvasTexture(256, 256, (ctx) => {
+    ctx.fillStyle = '#f8f3e9';
+    ctx.fillRect(0, 0, 256, 256);
+    for (let i = 0; i < 500; i++) {
+      ctx.fillStyle = `rgba(150,135,105,${Math.random() * 0.05})`;
+      ctx.fillRect(Math.random() * 256, Math.random() * 256, 2, 2);
+    }
+    ctx.fillStyle = 'rgba(140,125,95,0.28)';
+    ctx.fillRect(0, 0, 256, 3);
+    ctx.fillStyle = 'rgba(140,125,95,0.10)';
+    ctx.fillRect(0, 128, 256, 2);
+  });
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(1, 80);
+  return tex;
+}
+
+function stripeArmTexture(): THREE.CanvasTexture {
+  const tex = canvasTexture(64, 128, (ctx) => {
+    for (let y = 0; y < 128; y += 32) {
+      ctx.fillStyle = '#e8302e'; ctx.fillRect(0, y, 64, 16);
+      ctx.fillStyle = '#ffffff'; ctx.fillRect(0, y + 16, 64, 16);
+    }
+  });
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(1, 3);
+  return tex;
+}
+
+function stripeWallTexture(): THREE.CanvasTexture {
+  const tex = canvasTexture(128, 128, (ctx) => {
+    ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, 128, 128);
+    ctx.save();
+    ctx.translate(64, 64); ctx.rotate(-Math.PI / 4);
+    ctx.fillStyle = '#e8302e';
+    for (let x = -160; x < 160; x += 48) ctx.fillRect(x, -160, 24, 320);
+    ctx.restore();
+  });
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(2, 1);
+  return tex;
+}
+
+function chevronTexture(): THREE.CanvasTexture {
+  return canvasTexture(256, 256, (ctx) => {
+    ctx.clearRect(0, 0, 256, 256);
+    ctx.strokeStyle = 'rgba(49,223,255,0.95)';
+    ctx.lineWidth = 26;
+    ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    ctx.shadowColor = 'rgba(49,223,255,0.9)';
+    ctx.shadowBlur = 18;
+    for (const y of [150, 84]) {
+      ctx.beginPath();
+      ctx.moveTo(38, y + 52);
+      ctx.lineTo(128, y - 28);
+      ctx.lineTo(218, y + 52);
+      ctx.stroke();
+    }
+  });
+}
+
+function checkpointSignTexture(): THREE.CanvasTexture {
+  return canvasTexture(512, 164, (ctx) => {
+    ctx.clearRect(0, 0, 512, 164);
+    ctx.beginPath();
+    ctx.roundRect(8, 8, 496, 148, 42);
+    ctx.fillStyle = '#1685f9';
+    ctx.fill();
+    ctx.lineWidth = 10;
+    ctx.strokeStyle = '#ffffff';
+    ctx.stroke();
+    // Checkered flag badge.
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath(); ctx.roundRect(28, 38, 88, 88, 16); ctx.fill();
+    const cell = 22;
+    ctx.fillStyle = '#14243d';
+    for (let r = 0; r < 4; r++) for (let c = 0; c < 4; c++) {
+      if ((r + c) % 2 === 0) ctx.fillRect(28 + c * cell, 38 + r * cell, cell, cell);
+    }
+    ctx.fillStyle = '#ffffff';
+    ctx.font = '900 52px Arial, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('CHECKPOINT', 316, 86);
+  });
+}
+
+function flagTexture(): THREE.CanvasTexture {
+  return canvasTexture(128, 192, (ctx) => {
+    ctx.fillStyle = '#8b3dff';
+    ctx.fillRect(0, 0, 128, 192);
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 14;
+    ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    for (const y of [78, 128]) {
+      ctx.beginPath();
+      ctx.moveTo(26, y + 22);
+      ctx.lineTo(64, y - 18);
+      ctx.lineTo(102, y + 22);
+      ctx.stroke();
+    }
+  });
+}
+
+function gemGeometry(): THREE.LatheGeometry {
+  const pts = [
+    new THREE.Vector2(0, -0.48),
+    new THREE.Vector2(0.30, -0.30),
+    new THREE.Vector2(0.44, -0.02),
+    new THREE.Vector2(0.34, 0.20),
+    new THREE.Vector2(0.12, 0.44),
+    new THREE.Vector2(0, 0.54),
+  ];
+  return new THREE.LatheGeometry(pts, 6);
+}
+
 /** Endless procedural course: platforms, obstacles and collectibles, bounded around the player. */
 export class PlatformGenerator {
   platforms: Platform[] = [];
@@ -90,7 +220,15 @@ export class PlatformGenerator {
   private icosaGeo = new THREE.IcosahedronGeometry(1, 0);
   private coneGeo = new THREE.ConeGeometry(1, 1, 6);
   private cylGeo = new THREE.CylinderGeometry(1, 1, 1, 14);
-  private gemGeo = new THREE.OctahedronGeometry(0.42);
+  private gemGeo = gemGeometry();
+  private coinGeo = new THREE.CylinderGeometry(0.42, 0.42, 0.09, 24).rotateX(Math.PI / 2);
+  private stripeArmMat = new THREE.MeshStandardMaterial({ map: stripeArmTexture(), roughness: 0.4 });
+  private stripeWallMat = new THREE.MeshStandardMaterial({ map: stripeWallTexture(), roughness: 0.5 });
+  private chevronMat = new THREE.MeshBasicMaterial({ map: chevronTexture(), transparent: true, depthWrite: false });
+  private archMat = new THREE.MeshStandardMaterial({ color: 0xffb02e, emissive: 0xff8a00, emissiveIntensity: 0.8, metalness: 0.3, roughness: 0.35 });
+  private archGlowMat = new THREE.MeshStandardMaterial({ color: 0x9be9ff, emissive: 0x31dfff, emissiveIntensity: 1.4, roughness: 0.3 });
+  private signMat = new THREE.MeshBasicMaterial({ map: checkpointSignTexture(), transparent: true, side: THREE.DoubleSide });
+  private flagMat = new THREE.MeshStandardMaterial({ map: flagTexture(), side: THREE.DoubleSide, roughness: 0.7 });
   private starGeo = starGeometry();
   private torusGeo = new THREE.TorusGeometry(1, 0.09, 8, 28);
 
@@ -116,9 +254,10 @@ export class PlatformGenerator {
     obstacleRed: new THREE.MeshStandardMaterial({ color: 0xff5a5a, roughness: 0.5 }),
     obstacleDark: new THREE.MeshStandardMaterial({ color: 0x33415e, roughness: 0.55, metalness: 0.2 }),
     obstacleMetal: new THREE.MeshStandardMaterial({ color: 0xb8c4d4, roughness: 0.35, metalness: 0.7 }),
-    gemBlue: new THREE.MeshStandardMaterial({ color: 0x3aa0ff, emissive: 0x1664c0, roughness: 0.2, metalness: 0.15, flatShading: true }),
-    gemPurple: new THREE.MeshStandardMaterial({ color: 0x9d71ff, emissive: 0x5b2ee0, roughness: 0.2, metalness: 0.15, flatShading: true }),
-    star: new THREE.MeshStandardMaterial({ color: 0xffd84d, emissive: 0xc78a00, roughness: 0.3, metalness: 0.55 }),
+    gemBlue: new THREE.MeshPhysicalMaterial({ color: 0x3aa0ff, emissive: 0x1664c0, emissiveIntensity: 0.5, roughness: 0.12, metalness: 0.1, clearcoat: 1, flatShading: true, envMapIntensity: 1.4 }),
+    gemPurple: new THREE.MeshPhysicalMaterial({ color: 0xa34bff, emissive: 0x7a2fd0, emissiveIntensity: 0.7, roughness: 0.12, metalness: 0.1, clearcoat: 1, flatShading: true, envMapIntensity: 1.5 }),
+    star: new THREE.MeshPhysicalMaterial({ color: 0xffc928, emissive: 0xc78a00, emissiveIntensity: 0.7, roughness: 0.25, metalness: 0.6, clearcoat: 1, envMapIntensity: 1.4 }),
+    coin: new THREE.MeshPhysicalMaterial({ color: 0xffc93c, emissive: 0x7a5200, emissiveIntensity: 0.35, roughness: 0.28, metalness: 1, clearcoat: 0.6, envMapIntensity: 1.4 }),
   };
 
   private propMatCache = new Map<string, THREE.MeshStandardMaterial>();
@@ -135,10 +274,11 @@ export class PlatformGenerator {
 
   /** THE runway: a single continuous rectangular mesh. No segments, no taper, no joints. */
   runway: THREE.Mesh;
+  trackGroup = new THREE.Group();
 
   constructor(scene: THREE.Scene) {
     scene.add(this.course);
-    const topMat = new THREE.MeshStandardMaterial({ color: 0xf7f2e7, roughness: 0.55 });
+    const topMat = new THREE.MeshStandardMaterial({ map: trackTopTexture(), roughness: 0.5 });
     const sideMat = new THREE.MeshStandardMaterial({ color: 0xd9e4ef, roughness: 0.6 });
     const bottomMat = new THREE.MeshStandardMaterial({ color: 0xaebdcb, roughness: 0.8 });
     // BoxGeometry material order: +x, -x, +y (top), -y (bottom), +z, -z.
@@ -146,15 +286,29 @@ export class PlatformGenerator {
       new THREE.BoxGeometry(TRACK_WIDTH, 0.9, 400),
       [sideMat, sideMat, topMat, bottomMat, sideMat, sideMat],
     );
-    this.runway.position.set(0, -0.45, -104);
+    this.runway.position.set(0, -0.45, 0);
     this.runway.castShadow = true;
     this.runway.receiveShadow = true;
-    scene.add(this.runway);
+    this.trackGroup.add(this.runway);
+    // Blue edge rails with a glowing inner strip, part of the same dressing group.
+    const railMat = new THREE.MeshStandardMaterial({ color: 0x1685f9, roughness: 0.35, metalness: 0.15 });
+    const glowMat = new THREE.MeshStandardMaterial({ color: 0x9be9ff, emissive: 0x31dfff, emissiveIntensity: 1.3, roughness: 0.3 });
+    for (const s of [-1, 1]) {
+      const rail = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.22, 400), railMat);
+      rail.position.set(s * (TRACK_WIDTH / 2 + 0.17), 0.02, 0);
+      rail.castShadow = true;
+      rail.receiveShadow = true;
+      const glow = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.05, 400), glowMat);
+      glow.position.set(s * (TRACK_WIDTH / 2 + 0.03), 0.14, 0);
+      this.trackGroup.add(rail, glow);
+    }
+    this.trackGroup.position.set(0, 0, -104);
+    scene.add(this.trackGroup);
   }
 
-  /** Slide the single runway mesh along the ball so its ends stay beyond the fog. */
+  /** Slide the single runway along the ball (snapped to the 5 m tile) so ends stay beyond fog. */
   followRunway(ballZ: number): void {
-    this.runway.position.z = ballZ - 110;
+    this.trackGroup.position.z = Math.round((ballZ - 110) / 5) * 5;
   }
 
   reset(): void {
@@ -222,13 +376,13 @@ export class PlatformGenerator {
         group.add(stripe);
       }
     } else if (kind === 'boost') {
+      // Glowing double-chevron decals flush on the runway surface.
       for (let i = 0; i < 2; i++) {
-        const g = new THREE.Group();
-        const l = this.box(this.mat.chevron, 0.95, 0.1, 0.3, -0.42, 0, 0); l.rotation.y = 0.65; l.castShadow = false;
-        const r = this.box(this.mat.chevron, 0.95, 0.1, 0.3, 0.42, 0, 0); r.rotation.y = -0.65; r.castShadow = false;
-        g.add(l, r);
-        g.position.set(0, 0.06, -0.9 + i * 1.5);
-        group.add(g);
+        const decal = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 2.6), this.chevronMat);
+        decal.rotation.x = -Math.PI / 2;
+        decal.position.set(0, 0.03, -1.6 + i * 3.2);
+        decal.renderOrder = 2;
+        group.add(decal);
       }
     } else if (kind === 'rotating') {
       const hub = new THREE.Mesh(this.cylGeo, this.mat.pole);
@@ -248,20 +402,26 @@ export class PlatformGenerator {
         group.add(crack);
       }
     } else if (kind === 'checkpoint') {
+      // Glowing arch spanning the runway with a CHECKPOINT sign and purple flags.
+      const archZ = -d / 2 + 0.6;
+      const arch = new THREE.Mesh(new THREE.TorusGeometry(w / 2 + 0.15, 0.17, 12, 36, Math.PI), this.archMat);
+      arch.position.set(0, 0.05, archZ);
+      arch.castShadow = true;
+      const glowArch = new THREE.Mesh(new THREE.TorusGeometry(w / 2 - 0.12, 0.07, 10, 36, Math.PI), this.archGlowMat);
+      glowArch.position.set(0, 0.05, archZ);
+      const sign = new THREE.Mesh(new THREE.PlaneGeometry(3.1, 1.0), this.signMat);
+      sign.position.set(0, w / 2 + 0.32, archZ);
+      group.add(arch, glowArch, sign);
       for (const s of [-1, 1]) {
-        const pole = new THREE.Mesh(this.cylGeo, this.mat.pole);
-        pole.scale.set(0.13, 2.4, 0.13);
-        pole.position.set(s * (w / 2 - 0.35), 1.2, -d / 2 + 0.35);
+        const pole = new THREE.Mesh(this.cylGeo, this.propMat(0x8a6238));
+        pole.scale.set(0.07, 2.6, 0.07);
+        pole.position.set(s * (w / 2 + 0.65), 1.3, archZ + 1.2);
         pole.castShadow = true;
-        group.add(pole);
+        const flag = new THREE.Mesh(new THREE.PlaneGeometry(0.78, 1.15), this.flagMat);
+        flag.position.set(s * (w / 2 + 0.65) + (s < 0 ? 0.42 : -0.42), 1.95, archZ + 1.2);
+        flag.rotation.y = s < 0 ? 0.25 : -0.25;
+        group.add(pole, flag);
       }
-      group.add(this.box(this.mat.banner, w - 0.4, 0.62, 0.1, 0, 2.1, -d / 2 + 0.35));
-      group.add(this.box(this.propMat(0xffffff), w - 1.1, 0.34, 0.12, 0, 2.1, -d / 2 + 0.35));
-      const ring = new THREE.Mesh(this.torusGeo, this.mat.ring);
-      ring.scale.setScalar(1.15);
-      ring.rotation.x = Math.PI / 2;
-      ring.position.y = 0.07;
-      group.add(ring);
     } else if (kind === 'disappearing') {
       // Surface overlay only (the runway itself never has holes in its geometry);
       // it blinks/vanishes in sync with the hitbox solid state in update().
@@ -398,11 +558,12 @@ export class PlatformGenerator {
     this.platforms.push(platform);
     this.course.add(platform.group);
 
-    // Gem line along the runway.
-    if (Math.random() < 0.55 && kind !== 'checkpoint') {
+    // Gem line (or a gold-coin line) along the runway.
+    if (Math.random() < 0.6 && kind !== 'checkpoint') {
       const gx = clamp(rand(-1, 1) * (w / 2 - 0.8), -(w / 2 - 0.8), w / 2 - 0.8);
+      const coinLine = Math.random() < 0.3;
       for (let i = -1; i <= 1; i++) {
-        this.addCollectible(Math.random() < 0.12 ? 'purple' : 'blue', new THREE.Vector3(gx, 1.15, i * 2.2), platform.group);
+        this.addCollectible(coinLine ? 'coin' : Math.random() < 0.35 ? 'purple' : 'blue', new THREE.Vector3(gx, 1.15, i * 2.2), platform.group);
       }
     }
 
@@ -421,8 +582,8 @@ export class PlatformGenerator {
   }
 
   private addCollectible(kind: CollectibleKind, localPos: THREE.Vector3, parent: THREE.Group | null, worldPos = false): void {
-    const geo = kind === 'star' ? this.starGeo : this.gemGeo;
-    const mat = kind === 'star' ? this.mat.star : kind === 'purple' ? this.mat.gemPurple : this.mat.gemBlue;
+    const geo = kind === 'star' ? this.starGeo : kind === 'coin' ? this.coinGeo : this.gemGeo;
+    const mat = kind === 'star' ? this.mat.star : kind === 'coin' ? this.mat.coin : kind === 'purple' ? this.mat.gemPurple : this.mat.gemBlue;
     const mesh = new THREE.Mesh(geo, mat);
     mesh.castShadow = true;
     if (kind === 'star') mesh.scale.setScalar(1.35);
@@ -436,7 +597,7 @@ export class PlatformGenerator {
     this.collectibles.push({
       kind, mesh, baseY: localPos.y,
       phase: rand(0, Math.PI * 2), taken: false,
-      value: kind === 'star' ? 10 : kind === 'purple' ? 5 : 1,
+      value: kind === 'star' ? 10 : kind === 'purple' ? 5 : 1, // coin: 1 coin currency (handled separately in game)
     });
   }
 
@@ -447,20 +608,34 @@ export class PlatformGenerator {
     let head: THREE.Object3D | null = null;
     const localZ = rand(-platform.d / 4, platform.d / 4);
 
+    const yellowMat = this.propMat(0xffc928);
+    const cyl = (mat: THREE.Material, r: number, len: number, x: number, y: number, z: number, axisX = false) => {
+      const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, len, 18), mat);
+      m.position.set(x, y, z);
+      if (axisX) m.rotation.z = Math.PI / 2;
+      m.castShadow = true; m.receiveShadow = true;
+      return m;
+    };
+
     if (kind === 'bar') {
-      const len = platform.w * 1.5;
-      const bar = this.box(this.mat.obstacleRed, len, 0.45, 0.45, 0, 0.85, 0);
-      const tipL = this.box(this.mat.obstacleDark, 0.5, 0.7, 0.55, -len / 2, 0.85, 0);
-      const tipR = this.box(this.mat.obstacleDark, 0.5, 0.7, 0.55, len / 2, 0.85, 0);
-      const hub = new THREE.Mesh(this.cylGeo, this.mat.obstacleMetal);
-      hub.scale.set(0.3, 1.1, 0.3); hub.position.y = 0.55; hub.castShadow = true;
-      pivot.add(bar, tipL, tipR, hub);
+      // Rotating sweeper: yellow hub machine with a red/white striped arm.
+      const len = platform.w * 1.3;
+      const arm = cyl(this.stripeArmMat, 0.17, len, 0, 0.92, 0, true);
+      const tipL = new THREE.Mesh(this.sphereGeo, this.propMat(0xe8302e));
+      tipL.scale.setScalar(0.3); tipL.position.set(-len / 2, 0.92, 0); tipL.castShadow = true;
+      const tipR = tipL.clone();
+      tipR.position.x = len / 2;
+      const base = cyl(yellowMat, 0.58, 0.3, 0, 0.15, 0);
+      const column = cyl(this.mat.obstacleMetal, 0.3, 0.85, 0, 0.62, 0);
+      const cap = cyl(yellowMat, 0.38, 0.2, 0, 1.08, 0);
+      const button = cyl(this.propMat(0xe8302e), 0.16, 0.14, 0, 1.24, 0);
+      pivot.add(arm, tipL, tipR, base, column, cap, button);
       pivot.position.set(0, 0, localZ);
       platform.group.add(pivot);
       this.obstacles.push({ kind, platform, pivot, head: null, speed: rand(1.1, 1.9), phase: rand(0, 6.28), range: 0, len, localZ });
     } else if (kind === 'block') {
-      const block = this.box(this.mat.obstacleDark, 1.25, 1.25, 1.25, 0, 0.63, 0);
-      const stripe = this.box(this.mat.obstacleRed, 1.3, 0.3, 1.3, 0, 0.85, 0);
+      const block = this.box(this.stripeWallMat, 1.3, 1.3, 1.3, 0, 0.65, 0);
+      const stripe = this.box(yellowMat, 1.36, 0.24, 1.36, 0, 1.36, 0);
       pivot.add(block, stripe);
       pivot.position.set(0, 0, localZ);
       platform.group.add(pivot);
@@ -468,21 +643,25 @@ export class PlatformGenerator {
     } else if (kind === 'barrier') {
       const side = Math.random() < 0.5 ? -1 : 1;
       const bw = platform.w * 0.58;
-      const wall = this.box(this.mat.obstacleDark, bw, 1.6, 0.4, side * (platform.w / 2 - bw / 2), 0.8, localZ);
-      const stripe = this.box(this.mat.obstacleRed, bw, 0.3, 0.44, side * (platform.w / 2 - bw / 2), 1.35, localZ);
-      pivot.add(wall, stripe);
+      const wall = this.box(this.stripeWallMat, bw, 1.6, 0.4, side * (platform.w / 2 - bw / 2), 0.8, localZ);
+      const capBar = this.box(yellowMat, bw + 0.1, 0.22, 0.5, side * (platform.w / 2 - bw / 2), 1.68, localZ);
+      pivot.add(wall, capBar);
       platform.group.add(pivot);
       this.obstacles.push({ kind, platform, pivot, head: wall, speed: 0, phase: 0, range: 0, len: 0, localZ });
     } else {
-      // Hammer: swinging head on a pivot frame.
-      const postL = this.box(this.mat.obstacleMetal, 0.22, 2.1, 0.22, -platform.w / 2 + 0.3, 1.05, localZ);
-      const postR = this.box(this.mat.obstacleMetal, 0.22, 2.1, 0.22, platform.w / 2 - 0.3, 1.05, localZ);
-      const cross = this.box(this.mat.obstacleMetal, platform.w - 0.4, 0.22, 0.22, 0, 2.1, localZ);
-      platform.group.add(postL, postR, cross);
-      const arm = this.box(this.mat.obstacleDark, 0.22, 1.5, 0.22, 0, -0.75, 0);
-      const hammerHead = this.box(this.mat.obstacleRed, 0.95, 0.8, 0.8, 0, -1.6, 0);
+      // Hammer: swinging striped mallet on a pivot frame.
+      const postMat = this.propMat(0x3a465e);
+      for (const s of [-1, 1]) {
+        const foot = cyl(yellowMat, 0.42, 0.22, s * (platform.w / 2 - 0.25), 0.11, localZ);
+        const post = cyl(postMat, 0.13, 2.1, s * (platform.w / 2 - 0.25), 1.1, localZ);
+        platform.group.add(foot, post);
+      }
+      const cross = cyl(postMat, 0.11, platform.w - 0.3, 0, 2.15, localZ, true);
+      platform.group.add(cross);
+      const arm = cyl(postMat, 0.09, 1.5, 0, -0.75, 0);
+      const hammerHead = cyl(this.stripeArmMat, 0.44, 1.15, 0, -1.65, 0, true);
       pivot.add(arm, hammerHead);
-      pivot.position.set(0, 2.1, localZ);
+      pivot.position.set(0, 2.15, localZ);
       platform.group.add(pivot);
       head = hammerHead;
       this.obstacles.push({ kind, platform, pivot, head, speed: rand(1.4, 2.1), phase: rand(0, 6.28), range: 0.95, len: 0, localZ });
@@ -552,8 +731,7 @@ export class PlatformGenerator {
       p.delta.set(p.group.position.x - prevX, p.group.position.y - prevY, p.group.position.z - prevZ);
       p.boostCooldown = Math.max(0, p.boostCooldown - dt);
       if (p.kind === 'checkpoint' && !p.checkpointHit) {
-        const s = 1 + Math.sin(time * 3) * 0.06;
-        p.group.children.forEach((ch) => { if (ch instanceof THREE.Mesh && ch.geometry === this.torusGeo) ch.scale.setScalar(1.15 * s); });
+        this.archMat.emissiveIntensity = 0.75 + Math.sin(time * 3.2) * 0.3;
       }
     }
 

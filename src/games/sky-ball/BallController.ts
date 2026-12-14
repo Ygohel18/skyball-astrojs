@@ -21,6 +21,8 @@ const MAX_GROUND_SPEED = 11.5;
 /** Custom arcade physics: momentum, friction, coyote-time jumps, platform-type behaviour. */
 export class BallController {
   vel = new THREE.Vector3();
+  /** Forward cruise speed (m/s), driven by the game as distance/difficulty grows. */
+  cruiseSpeed = 10.5;
   grounded = false;
   groundPlatform: Platform | null = null;
   radius = 0.5;
@@ -73,36 +75,26 @@ export class BallController {
     const slippery = onGround && this.groundPlatform?.kind === 'slippery';
     const accel = onGround ? GROUND_ACCEL : AIR_ACCEL;
 
+    // Lateral steering only — forward motion is the auto-roll cruise control below.
     this.vel.x += input.axisX * accel * dt;
-    this.vel.z += input.axisZ * accel * dt;
-
     if (onGround) {
-      const fr = slippery ? 0.35 : 3.2;
-      const damp = Math.exp(-fr * dt);
-      if (input.axisX === 0) this.vel.x *= damp;
-      if (input.axisZ === 0) this.vel.z *= damp;
+      if (input.axisX === 0) this.vel.x *= Math.exp(-(slippery ? 0.35 : 3.2) * dt);
     } else {
-      const damp = Math.exp(-0.12 * dt);
-      this.vel.x *= damp; this.vel.z *= damp;
+      this.vel.x *= Math.exp(-0.12 * dt);
+      this.vel.z *= Math.exp(-0.12 * dt);
     }
 
-    // Slope physics: gravity pulls the ball down ramps (and fights it uphill).
-    // slopeRise > 0 means the track rises toward the front (-z): uphill.
-    let slopeRise = 0;
-    if (onGround && this.groundPlatform) {
-      const gp = this.groundPlatform;
-      slopeRise = (gp.yFront - gp.yBack) / gp.d;
-      this.vel.z += slopeRise * 24 * dt;
-    }
-
-    // Soft horizontal speed cap (boosts may exceed it; downhill flow raises the cap too).
-    if (onGround && !slippery) {
-      const cap = MAX_GROUND_SPEED + Math.max(0, -slopeRise) * 38;
-      const hs = Math.hypot(this.vel.x, this.vel.z);
-      if (hs > cap) {
-        const s = cap / hs;
-        this.vel.x *= s; this.vel.z *= s;
-      }
+    // Auto-roll: the ball continuously rolls forward at cruiseSpeed (set by the game,
+    // rising with distance). W/Up pushes a little faster, S/Down brakes. Boost pads
+    // spike vel.z and the cruise controller eases it back to cruise speed.
+    {
+      let target = this.cruiseSpeed;
+      if (input.axisZ < -0.5) target += 3.5;
+      else if (input.axisZ > 0.5) target *= 0.45;
+      const rate = onGround ? 11 : 2.5;
+      const fwd = -this.vel.z;
+      const step = Math.max(-rate * dt, Math.min(rate * dt, target - fwd));
+      this.vel.z = -(fwd + step);
     }
 
     if (input.jumpQueued) this.jumpBuffer = 0.14;

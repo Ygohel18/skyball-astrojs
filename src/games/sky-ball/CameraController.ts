@@ -6,6 +6,8 @@ export class CameraController {
   private look = new THREE.Vector3(0, 1, 0);
   private shake = 0;
   yawOffset = 0;
+  /** User camera sensitivity (settings), multiplies drag speed. */
+  sensitivity = 1;
   private dragging = false;
   private lastX = 0;
 
@@ -19,7 +21,7 @@ export class CameraController {
     });
     this.dom.addEventListener('pointermove', (e) => {
       if (!this.dragging) return;
-      this.yawOffset = THREE.MathUtils.clamp(this.yawOffset + (e.clientX - this.lastX) * 0.004, -0.9, 0.9);
+      this.yawOffset = THREE.MathUtils.clamp(this.yawOffset + (e.clientX - this.lastX) * 0.004 * this.sensitivity, -0.9, 0.9);
       this.lastX = e.clientX;
     });
     const end = () => { this.dragging = false; };
@@ -41,7 +43,7 @@ export class CameraController {
   update(dt: number, ballPos: THREE.Vector3, ballVelY: number, boostAmount: number, menuOrbit: boolean, time: number): void {
     if (menuOrbit) {
       const a = time * 0.35;
-      const desired = new THREE.Vector3(ballPos.x + Math.sin(a) * 9, ballPos.y + 3.2, ballPos.z + Math.cos(a) * 9);
+      const desired = new THREE.Vector3(ballPos.x + Math.sin(a) * 6.4, ballPos.y + 2.3, ballPos.z + Math.cos(a) * 6.4);
       this.pos.lerp(desired, 1 - Math.exp(-dt * 2.5));
       this.look.lerp(new THREE.Vector3(ballPos.x, ballPos.y + 0.8, ballPos.z), 1 - Math.exp(-dt * 4));
     } else {
