@@ -1,0 +1,71 @@
+{
+  "game": "Sky Ball 3D is a browser ball-runner arcade game: a glossy blue ball auto-rolls down a single straight floating runway in the sky, dodging sweepers, hammers, rollers and spike traps, jumping gaps and boost pads, and collecting purple gems, gold coins and stars. The references are captures from the game: a glossy deep-blue ball with one bold white diagonal sash and a thin cyan stripe, a smooth ivory runway with golden-yellow rails, purple faceted gems and gold coins, sculpted floating islands with waterfalls, castles and trees, bright blue sky with puffy white clouds. Cheerful 3D cartoon mobile-game look (like a polished casual mobile arcade render), very bright and colorful, soft shadows.",
+  "images": [
+    {
+      "id": "t1-hero-ball",
+      "aspect": "16:9",
+      "refs": ["captures/gameplay-runway.png"],
+      "prompt": "One giant glossy deep-blue ball with a bold white diagonal sash, seen from a very low front three-quarter angle so it fills most of the frame and looks heroic. It sits on a smooth ivory floating runway with golden rails stretching behind it, a trail of sparkling purple gems ahead, sculpted floating islands with a waterfall and a small castle in the far background, bright blue sky with puffy white clouds. Polished softly lit 3D render, clean background with empty sky space, no text."
+    },
+    {
+      "id": "t2-spike-jump",
+      "aspect": "16:9",
+      "refs": ["captures/gameplay-runway.png"],
+      "prompt": "The glossy blue ball with a white sash caught mid-air in a high jump over a red floor plate covered in sharp silver spikes on the ivory runway, motion energy and a soft shadow below, purple gems floating just past the spikes. Low camera angle looking up the runway, floating islands and bright blue sky behind. Polished 3D render, one clear action moment, no text."
+    },
+    {
+      "id": "t3-sweeper-near-miss",
+      "aspect": "16:9",
+      "refs": ["captures/gameplay-runway.png"],
+      "prompt": "A near-miss moment: the glossy blue ball with a white sash leans sharply to one side to dodge a spinning red-and-white striped sweeper arm mounted on a yellow machine base, orange sparks flying at the closest point. Dynamic action, ball big in frame, ivory runway with golden rails, bright sky and floating islands behind. Polished 3D render, no text."
+    },
+    {
+      "id": "t4-checkpoint-payoff",
+      "aspect": "16:9",
+      "refs": ["captures/gameplay-runway.png"],
+      "prompt": "The glossy blue ball bursting through a glowing golden checkpoint arch on the ivory runway, a spray of sparkling purple gems and gold coins exploding joyfully around it, confetti-like sparkles, huge sense of reward. Ball large in the foreground, arch framing it, bright blue sky and floating islands behind. Polished 3D render, no text."
+    },
+    {
+      "id": "t5-small-vs-huge",
+      "aspect": "16:9",
+      "refs": ["captures/gameplay-runway.png", "captures/menu-ball.png"],
+      "prompt": "Progression contrast on one ivory runway: on the left a tiny dull matte grey-blue ball, on the right an enormous glossy deep-blue ball with a glowing white sash and cyan rim light towering over it, both on the same runway with golden rails under a bright blue sky. One clear size-contrast idea, both balls big and readable, clean sky background. Polished 3D render, no text."
+    },
+    {
+      "id": "t6-boost-chase",
+      "aspect": "16:9",
+      "refs": ["captures/gameplay-runway.png"],
+      "prompt": "High-speed chase view from behind and slightly above: the glossy blue ball racing down the ivory runway over glowing cyan chevron boost pads, bright golden speed trails streaming from the ball, purple gems and gold coins blurred past on both sides, floating islands rushing by. Sense of extreme speed, ball centered and large. Polished 3D render, no text."
+    },
+    {
+      "id": "t7-roller-threat",
+      "aspect": "16:9",
+      "refs": ["captures/gameplay-runway.png"],
+      "prompt": "Threat close-up: an enormous red spiky roller cylinder with silver spikes looming over the runway toward the viewer, and the small glossy blue ball with a white sash bravely rolling toward it in the foreground. Dramatic low angle, ball still the bright focal point, ivory runway and golden rails, bright sky behind. Polished 3D render, no text."
+    },
+    {
+      "id": "t8-castle-runway",
+      "aspect": "16:9",
+      "refs": ["captures/gameplay-runway.png"],
+      "prompt": "Scenic hero shot: the glossy blue ball with a white sash in the near foreground on the ivory runway, the runway leading the eye straight to a fairytale castle on a sculpted floating island with a huge waterfall, a red-and-white hot-air balloon in the bright blue sky, puffy clouds. Ball remains the biggest subject in frame. Polished 3D render, no text."
+    },
+    {
+      "id": "icon1-ball-closeup",
+      "aspect": "1:1",
+      "refs": ["captures/menu-ball.png"],
+      "prompt": "The glossy deep-blue ball with a bold white diagonal sash and thin cyan stripe, extreme close-up filling the whole frame, centered, on a clean bright blue sky background with one soft white cloud at the bottom corner. Perfect game icon: one subject, huge, readable at tiny size. Polished 3D render, no text."
+    },
+    {
+      "id": "icon2-ball-gem",
+      "aspect": "1:1",
+      "refs": ["captures/menu-ball.png"],
+      "prompt": "The glossy deep-blue ball with a white sash tilted dynamically beside one large sparkling purple faceted gem, both huge and centered on a clean bright sky-blue background. Perfect game icon, readable at tiny size. Polished 3D render, no text."
+    },
+    {
+      "id": "icon3-galaxy-ball",
+      "aspect": "1:1",
+      "refs": ["captures/menu-ball.png"],
+      "prompt": "A cosmic galaxy ball: deep purple-blue sphere swirling with stars and nebula clouds and a glowing cyan sash band, extreme close-up centered and filling the frame on a clean bright blue sky background. Perfect game icon, readable at tiny size. Polished 3D render, no text."
+    }
+  ]
+}

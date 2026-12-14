@@ -3,3 +3,6 @@ dist/
 .astro/
 .DS_Store
 *.log
+# Competitor reference thumbnails / Intelfy pack assets: pattern-learning only, not ours to publish
+marketing/thumbnail-references/
+marketing/ui-picker/
