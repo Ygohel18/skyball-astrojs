@@ -92,7 +92,7 @@ export class SkyBallGame {
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.08;
+    this.renderer.toneMappingExposure = 1.15;
     container.appendChild(this.renderer.domElement);
 
     this.scene.background = new THREE.Color(0x63b8ff);
@@ -100,15 +100,15 @@ export class SkyBallGame {
 
     const pmrem = new THREE.PMREMGenerator(this.renderer);
     this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-    this.scene.environmentIntensity = 0.35;
+    this.scene.environmentIntensity = 0.55;
 
     this.camera = new THREE.PerspectiveCamera(58, 1, 0.1, 500);
     this.camera.position.set(0, 8, 12);
 
-    const hemi = new THREE.HemisphereLight(0xbfe3ff, 0xffe0b3, 0.85);
+    const hemi = new THREE.HemisphereLight(0xbfe3ff, 0xffe0b3, 1.0);
     this.hemi = hemi;
     this.scene.add(hemi);
-    this.sun = new THREE.DirectionalLight(0xfff2d8, 2.1);
+    this.sun = new THREE.DirectionalLight(0xfff2d8, 2.4);
     this.sun.castShadow = true;
     const shadowSize = isCoarse ? 1024 : 2048;
     this.sun.shadow.mapSize.set(shadowSize, shadowSize);
@@ -194,9 +194,23 @@ export class SkyBallGame {
   }
 
   private buildSea(): THREE.Mesh {
+    const seaTex = this.ballCanvasTexture((ctx, w, h) => {
+      ctx.fillStyle = '#cfeaff'; ctx.fillRect(0, 0, w, h);
+      for (let i = 0; i < 42; i++) {
+        const x = Math.random() * w, y = Math.random() * h, r = 12 + Math.random() * 34;
+        const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+        g.addColorStop(0, 'rgba(255,255,255,0.85)');
+        g.addColorStop(1, 'rgba(255,255,255,0)');
+        ctx.fillStyle = g;
+        ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+      }
+    });
+    seaTex.wrapS = THREE.RepeatWrapping;
+    seaTex.wrapT = THREE.RepeatWrapping;
+    seaTex.repeat.set(26, 26);
     const sea = new THREE.Mesh(
       new THREE.CircleGeometry(260, 40),
-      new THREE.MeshStandardMaterial({ color: 0xdff2ff, roughness: 1, transparent: true, opacity: 0.92 }),
+      new THREE.MeshStandardMaterial({ map: seaTex, color: 0xdff2ff, roughness: 1, transparent: true, opacity: 0.95 }),
     );
     sea.rotation.x = -Math.PI / 2;
     sea.position.y = -26;
@@ -205,15 +219,15 @@ export class SkyBallGame {
   }
 
   private buildEnvironment(): void {
-    const cloudMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, transparent: true, opacity: 0.97, emissive: 0xffffff, emissiveIntensity: 0.16 });
-    const puffGeo = new THREE.SphereGeometry(1, 18, 14);
+    const cloudMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, transparent: true, opacity: 0.97, emissive: 0xffffff, emissiveIntensity: 0.25 });
+    const puffGeo = new THREE.SphereGeometry(1, 24, 18);
     for (let i = 0; i < 34; i++) {
       const g = new THREE.Group();
-      const n = 5 + Math.floor(Math.random() * 4);
+      const n = 7 + Math.floor(Math.random() * 5);
       for (let j = 0; j < n; j++) {
         const puff = new THREE.Mesh(puffGeo, cloudMat);
-        puff.position.set(j * 1.5 - n * 0.75 + randN(-0.5, 0.5), randN(-0.4, 0.8), randN(-1, 1));
-        puff.scale.set(randN(1.6, 3.2), randN(1.0, 1.6), randN(1.4, 2.2));
+        puff.position.set(j * 1.35 - n * 0.68 + randN(-0.6, 0.6), randN(-0.5, 1.0), randN(-1.2, 1.2));
+        puff.scale.set(randN(1.5, 3.0), randN(1.15, 1.9), randN(1.4, 2.2));
         g.add(puff);
       }
       const sideSign = Math.random() < 0.5 ? -1 : 1;
@@ -301,9 +315,16 @@ export class SkyBallGame {
       grass.position.y = 0.12;
       grass.receiveShadow = true;
       g.add(cliff, grass);
+      // Rock strata rings around the cliff body.
+      for (const [ry, rr] of [[-0.3, R * 0.78], [-0.85, R * 0.52]] as const) {
+        const strata = new THREE.Mesh(new THREE.TorusGeometry(rr, R * 0.07, 8, 24), rockMat);
+        strata.rotation.x = Math.PI / 2;
+        strata.position.y = ry * R;
+        g.add(strata);
+      }
       // Waterfall spilling off one edge into the clouds.
       const wa = randN(-0.9, 0.9);
-      const fall = new THREE.Mesh(new THREE.PlaneGeometry(R * 0.34, R * 0.95), waterMat);
+      const fall = new THREE.Mesh(new THREE.PlaneGeometry(R * 0.52, R * 1.05), waterMat);
       fall.position.set(Math.sin(wa) * R * 0.92, -R * 0.42, Math.cos(wa) * R * 0.92);
       fall.rotation.y = wa;
       g.add(fall);
@@ -384,17 +405,28 @@ export class SkyBallGame {
       this.islands.push({ group: g, baseX: x, drift: 0, phase: randN(0, 6.28), baseY: y });
     }
 
-    // Smooth snow-capped mountains on the horizon.
-    const mountainMat = new THREE.MeshStandardMaterial({ color: 0x6f9fd8, roughness: 1 });
+    // Rocky snow-capped mountains: vertex-displaced cones (no smooth pyramids).
     const snowMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9 });
+    const displaceCone = (geo: THREE.ConeGeometry, seed: number) => {
+      const pos = geo.getAttribute('position');
+      for (let vi = 0; vi < pos.count; vi++) {
+        const x = pos.getX(vi), y = pos.getY(vi), z = pos.getZ(vi);
+        const ang = Math.atan2(z, x);
+        const f = 1 + 0.14 * Math.sin(ang * 3 + y * 0.32 + seed) + 0.09 * Math.sin(ang * 7 - y * 0.45 + seed * 2) + 0.05 * Math.sin(ang * 13 + seed);
+        pos.setX(vi, x * f);
+        pos.setZ(vi, z * f);
+      }
+      geo.computeVertexNormals();
+      return geo;
+    };
     for (let i = 0; i < 7; i++) {
       const g = new THREE.Group();
       const h = randN(26, 44);
       const r = randN(13, 22);
-      const peak = new THREE.Mesh(new THREE.ConeGeometry(r, h, 28), mountainMat);
+      const peak = new THREE.Mesh(displaceCone(new THREE.ConeGeometry(r, h, 40, 7), i * 1.7), rockMat);
       peak.position.y = h / 2;
-      const snow = new THREE.Mesh(new THREE.ConeGeometry(r * 0.4, h * 0.3, 28), snowMat);
-      snow.position.y = h - h * 0.15;
+      const snow = new THREE.Mesh(displaceCone(new THREE.ConeGeometry(r * 0.42, h * 0.32, 40, 3), i * 1.7 + 0.5), snowMat);
+      snow.position.y = h - h * 0.16;
       g.add(peak, snow);
       const side = i % 2 === 0 ? -1 : 1;
       const x = side * randN(75, 125);
@@ -459,7 +491,7 @@ export class SkyBallGame {
 
   private updateEnvironment(dt: number, ballPos: THREE.Vector3): void {
     this.skyDome.position.set(ballPos.x, 0, ballPos.z);
-    this.sea.position.set(ballPos.x, -26, ballPos.z);
+    this.sea.position.set(Math.round(ballPos.x / 20) * 20, -26, Math.round(ballPos.z / 20) * 20);
     for (const c of this.clouds) {
       c.group.position.x += c.drift * dt;
       if (c.group.position.x > c.baseX + 35) c.group.position.x = c.baseX - 35;
@@ -622,9 +654,28 @@ export class SkyBallGame {
         mat = physical({ map: tex, roughness: 0.28 });
         break;
       }
-      case 'classic':
-        mat = physical({ map: this.swirlTexture('#1565d8', '#ffffff'), roughness: 0.16 });
+      case 'classic': {
+        const tex = this.ballCanvasTexture((ctx, w, h) => {
+          const g = ctx.createLinearGradient(0, 0, 0, h);
+          g.addColorStop(0, '#37a5ff'); g.addColorStop(0.55, '#1273e6'); g.addColorStop(1, '#0d47a1');
+          ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
+          // One bold white diagonal sash + thin cyan companion stripe (reference ball).
+          ctx.save();
+          ctx.translate(w / 2, h * 0.52);
+          ctx.rotate(-0.42);
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(-w * 0.75, -h * 0.085, w * 1.5, h * 0.17);
+          ctx.fillStyle = '#7ce7ff';
+          ctx.fillRect(-w * 0.75, h * 0.115, w * 1.5, h * 0.045);
+          ctx.restore();
+          ctx.fillStyle = 'rgba(255,255,255,0.35)';
+          ctx.beginPath();
+          ctx.ellipse(w * 0.32, h * 0.24, w * 0.13, h * 0.07, -0.5, 0, Math.PI * 2);
+          ctx.fill();
+        });
+        mat = physical({ map: tex, roughness: 0.14, envMapIntensity: 1.4 });
         break;
+      }
       case 'crimson':
         mat = physical({ map: this.swirlTexture('#c21430', '#ffd3dc'), roughness: 0.18 });
         break;

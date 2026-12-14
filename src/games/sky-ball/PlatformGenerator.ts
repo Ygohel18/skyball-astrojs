@@ -29,7 +29,7 @@ export interface Platform {
   centerZ: number;
 }
 
-export type ObstacleKind = 'bar' | 'block' | 'hammer' | 'barrier';
+export type ObstacleKind = 'bar' | 'block' | 'hammer' | 'barrier' | 'spikeball';
 
 export interface Obstacle {
   kind: ObstacleKind;
@@ -73,10 +73,10 @@ function starGeometry(): THREE.ExtrudeGeometry {
   return geo;
 }
 
-function canvasTexture(w: number, h: number, draw: (ctx: CanvasRenderingContext2D) => void): THREE.CanvasTexture {
+function canvasTexture(w: number, h: number, draw: (ctx: CanvasRenderingContext2D, w: number, h: number) => void): THREE.CanvasTexture {
   const c = document.createElement('canvas');
   c.width = w; c.height = h;
-  draw(c.getContext('2d')!);
+  draw(c.getContext('2d')!, w, h);
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 4;
@@ -85,20 +85,49 @@ function canvasTexture(w: number, h: number, draw: (ctx: CanvasRenderingContext2
 
 function trackTopTexture(): THREE.CanvasTexture {
   const tex = canvasTexture(256, 256, (ctx) => {
-    ctx.fillStyle = '#f8f3e9';
+    const base = ctx.createLinearGradient(0, 0, 256, 0);
+    base.addColorStop(0, '#efe6d8');
+    base.addColorStop(0.18, '#faf5ec');
+    base.addColorStop(0.5, '#fdfaf3');
+    base.addColorStop(0.82, '#faf5ec');
+    base.addColorStop(1, '#efe6d8');
+    ctx.fillStyle = base;
     ctx.fillRect(0, 0, 256, 256);
-    for (let i = 0; i < 500; i++) {
-      ctx.fillStyle = `rgba(150,135,105,${Math.random() * 0.05})`;
+    for (let i = 0; i < 700; i++) {
+      ctx.fillStyle = `rgba(160,145,110,${Math.random() * 0.05})`;
       ctx.fillRect(Math.random() * 256, Math.random() * 256, 2, 2);
     }
-    ctx.fillStyle = 'rgba(140,125,95,0.28)';
+    // Soft bevel shading toward both edges.
+    const edgeL = ctx.createLinearGradient(0, 0, 34, 0);
+    edgeL.addColorStop(0, 'rgba(90,110,140,0.22)'); edgeL.addColorStop(1, 'rgba(90,110,140,0)');
+    ctx.fillStyle = edgeL; ctx.fillRect(0, 0, 34, 256);
+    const edgeR = ctx.createLinearGradient(256, 0, 222, 0);
+    edgeR.addColorStop(0, 'rgba(90,110,140,0.22)'); edgeR.addColorStop(1, 'rgba(90,110,140,0)');
+    ctx.fillStyle = edgeR; ctx.fillRect(222, 0, 34, 256);
+    // Tile seams across the track.
+    ctx.fillStyle = 'rgba(140,125,95,0.30)';
     ctx.fillRect(0, 0, 256, 3);
-    ctx.fillStyle = 'rgba(140,125,95,0.10)';
+    ctx.fillStyle = 'rgba(140,125,95,0.12)';
     ctx.fillRect(0, 128, 256, 2);
   });
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
   tex.repeat.set(1, 80);
+  return tex;
+}
+
+function trackSideTexture(): THREE.CanvasTexture {
+  const tex = canvasTexture(256, 128, (ctx, w, h) => {
+    ctx.fillStyle = '#cfe0f2'; ctx.fillRect(0, 0, w, h * 0.2);
+    ctx.fillStyle = '#1685f9'; ctx.fillRect(0, h * 0.2, w, h * 0.08);
+    ctx.fillStyle = '#d9e4ef'; ctx.fillRect(0, h * 0.28, w, h * 0.42);
+    ctx.fillStyle = '#aebdcb'; ctx.fillRect(0, h * 0.7, w, h * 0.3);
+    ctx.fillStyle = 'rgba(255,255,255,0.35)';
+    for (let x = 0; x < w; x += 32) ctx.fillRect(x, h * 0.28, 2, h * 0.42);
+  });
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  tex.repeat.set(60, 1);
   return tex;
 }
 
@@ -222,6 +251,7 @@ export class PlatformGenerator {
   private cylGeo = new THREE.CylinderGeometry(1, 1, 1, 14);
   private gemGeo = gemGeometry();
   private coinGeo = new THREE.CylinderGeometry(0.42, 0.42, 0.09, 24).rotateX(Math.PI / 2);
+  private glowGeo = new THREE.CircleGeometry(0.58, 20);
   private stripeArmMat = new THREE.MeshStandardMaterial({ map: stripeArmTexture(), roughness: 0.4 });
   private stripeWallMat = new THREE.MeshStandardMaterial({ map: stripeWallTexture(), roughness: 0.5 });
   private chevronMat = new THREE.MeshBasicMaterial({ map: chevronTexture(), transparent: true, depthWrite: false });
@@ -266,7 +296,7 @@ export class PlatformGenerator {
     const key = `${color}-${emissive}`;
     let m = this.propMatCache.get(key);
     if (!m) {
-      m = new THREE.MeshStandardMaterial({ color, roughness: 0.85, flatShading: true, emissive, emissiveIntensity: emissive ? 0.9 : 0 });
+      m = new THREE.MeshStandardMaterial({ color, roughness: 0.75, emissive, emissiveIntensity: emissive ? 0.9 : 0 });
       this.propMatCache.set(key, m);
     }
     return m;
@@ -278,8 +308,8 @@ export class PlatformGenerator {
 
   constructor(scene: THREE.Scene) {
     scene.add(this.course);
-    const topMat = new THREE.MeshStandardMaterial({ map: trackTopTexture(), roughness: 0.5 });
-    const sideMat = new THREE.MeshStandardMaterial({ color: 0xd9e4ef, roughness: 0.6 });
+    const topMat = new THREE.MeshStandardMaterial({ map: trackTopTexture(), roughness: 0.45 });
+    const sideMat = new THREE.MeshStandardMaterial({ map: trackSideTexture(), roughness: 0.55 });
     const bottomMat = new THREE.MeshStandardMaterial({ color: 0xaebdcb, roughness: 0.8 });
     // BoxGeometry material order: +x, -x, +y (top), -y (bottom), +z, -z.
     this.runway = new THREE.Mesh(
@@ -294,12 +324,13 @@ export class PlatformGenerator {
     const railMat = new THREE.MeshStandardMaterial({ color: 0x1685f9, roughness: 0.35, metalness: 0.15 });
     const glowMat = new THREE.MeshStandardMaterial({ color: 0x9be9ff, emissive: 0x31dfff, emissiveIntensity: 1.3, roughness: 0.3 });
     for (const s of [-1, 1]) {
-      const rail = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.22, 400), railMat);
-      rail.position.set(s * (TRACK_WIDTH / 2 + 0.17), 0.02, 0);
+      const rail = new THREE.Mesh(new THREE.CylinderGeometry(0.19, 0.19, 400, 16), railMat);
+      rail.rotation.x = Math.PI / 2;
+      rail.position.set(s * (TRACK_WIDTH / 2 + 0.18), 0.06, 0);
       rail.castShadow = true;
       rail.receiveShadow = true;
-      const glow = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.05, 400), glowMat);
-      glow.position.set(s * (TRACK_WIDTH / 2 + 0.03), 0.14, 0);
+      const glow = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.05, 400), glowMat);
+      glow.position.set(s * (TRACK_WIDTH / 2 + 0.02), 0.2, 0);
       this.trackGroup.add(rail, glow);
     }
     this.trackGroup.position.set(0, 0, -104);
@@ -444,66 +475,189 @@ export class PlatformGenerator {
   }
 
   /** Decorative biome prop on a mini islet floating beside the track. */
+  private propGrassMatCache: THREE.MeshStandardMaterial | null = null;
+  private propRockMatCache: THREE.MeshStandardMaterial | null = null;
+
+  private grassTexMat(): THREE.MeshStandardMaterial {
+    if (!this.propGrassMatCache) {
+      const tex = canvasTexture(256, 256, (ctx, w, h) => {
+        ctx.fillStyle = '#58b84e'; ctx.fillRect(0, 0, w, h);
+        for (let i = 0; i < 800; i++) {
+          ctx.strokeStyle = `rgba(${40 + Math.random() * 60},${140 + Math.random() * 80},60,0.5)`;
+          const x = Math.random() * w, y = Math.random() * h;
+          ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + (Math.random() - 0.5) * 4, y - 4 - Math.random() * 5); ctx.stroke();
+        }
+      });
+      tex.wrapS = THREE.RepeatWrapping; tex.wrapT = THREE.RepeatWrapping;
+      this.propGrassMatCache = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.9 });
+    }
+    return this.propGrassMatCache;
+  }
+
+  private rockTexMat(): THREE.MeshStandardMaterial {
+    if (!this.propRockMatCache) {
+      const tex = canvasTexture(256, 256, (ctx, w, h) => {
+        ctx.fillStyle = '#a98a6d'; ctx.fillRect(0, 0, w, h);
+        for (let i = 0; i < 60; i++) {
+          ctx.fillStyle = `rgba(${110 + Math.random() * 70},${85 + Math.random() * 55},${55 + Math.random() * 40},0.35)`;
+          ctx.beginPath();
+          ctx.ellipse(Math.random() * w, Math.random() * h, 12 + Math.random() * 42, 6 + Math.random() * 16, Math.random() * 3, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.strokeStyle = 'rgba(80,60,40,0.25)';
+        for (let i = 0; i < 14; i++) {
+          ctx.beginPath();
+          const y = Math.random() * h;
+          ctx.moveTo(0, y); ctx.bezierCurveTo(w * 0.3, y + 8, w * 0.6, y - 8, w, y + 4); ctx.stroke();
+        }
+      });
+      tex.wrapS = THREE.RepeatWrapping; tex.wrapT = THREE.RepeatWrapping;
+      this.propRockMatCache = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.95 });
+    }
+    return this.propRockMatCache;
+  }
+
+  /** Detailed smooth mini-island prop beside the track (no low-poly cones/icosahedra). */
   private addBiomeProp(group: THREE.Group, biomeIdx: number, w: number, d: number): void {
     const side = Math.random() < 0.5 ? -1 : 1;
-    const px = side * (w / 2 + rand(1.2, 2.4));
+    const px = side * (w / 2 + rand(1.3, 2.6));
     const pz = rand(-d / 3, d / 3);
     const base = new THREE.Group();
-    base.position.set(px, -1.15, pz);
+    base.position.set(px, -1.05, pz);
+    const R = rand(1.5, 2.1);
 
-    const disc = new THREE.Mesh(this.cylGeo, this.propMat(biomeIdx === 1 ? 0xe8c48a : biomeIdx === 4 ? 0x4a4038 : 0x8a97a8));
-    disc.scale.set(rand(1.1, 1.7), 0.35, rand(1.1, 1.7));
-    disc.receiveShadow = true;
-    const rock = new THREE.Mesh(this.coneGeo, this.propMat(0x7d7468));
-    rock.scale.set(1.3, 1.8, 1.3);
-    rock.rotation.x = Math.PI;
-    rock.position.y = -1.0;
-    base.add(disc, rock);
+    const cliff = new THREE.Mesh(new THREE.CylinderGeometry(R, R * 0.18, R * 1.25, 22), this.rockTexMat());
+    cliff.position.y = -R * 0.62;
+    cliff.castShadow = true; cliff.receiveShadow = true;
+    const groundMat = biomeIdx === 1 ? this.propMat(0xe8c48a) : biomeIdx === 2 ? this.propMat(0xffffff) : biomeIdx === 4 ? this.propMat(0x4a4038) : biomeIdx === 5 ? this.propMat(0x2c3468) : this.grassTexMat();
+    const top = new THREE.Mesh(new THREE.CylinderGeometry(R * 1.08, R * 0.94, 0.5, 22), groundMat);
+    top.position.y = 0.22;
+    top.receiveShadow = true; top.castShadow = true;
+    base.add(cliff, top);
 
-    const addMesh = (geo: THREE.BufferGeometry, mat: THREE.Material, sx: number, sy: number, sz: number, x: number, y: number, z: number, rx = 0) => {
+    const mesh = (geo: THREE.BufferGeometry, mat: THREE.Material, x: number, y: number, z: number, parent: THREE.Object3D = base) => {
       const m = new THREE.Mesh(geo, mat);
-      m.scale.set(sx, sy, sz);
       m.position.set(x, y, z);
-      m.rotation.x = rx;
-      m.castShadow = true;
-      base.add(m);
+      m.castShadow = true; m.receiveShadow = true;
+      parent.add(m);
       return m;
+    };
+    const trunkMat = this.propMat(0x7a5230);
+    const makeTree = (x: number, z: number, s: number, pink = false) => {
+      const t = new THREE.Group();
+      t.position.set(x, 0.45, z);
+      t.scale.setScalar(s);
+      base.add(t);
+      mesh(new THREE.CylinderGeometry(0.09, 0.17, 1.25, 10), trunkMat, 0, 0.62, 0, t);
+      const greens = [0x2f9e4f, 0x3cb371, 0x57c84e, 0x1f8a4c];
+      const blobs: Array<[number, number, number, number]> = [[0, 1.6, 0, 0.8], [0.55, 1.25, 0.2, 0.54], [-0.5, 1.32, -0.16, 0.58], [0.06, 2.0, -0.1, 0.52]];
+      for (const [bx, by, bz, br] of blobs) {
+        mesh(new THREE.SphereGeometry(br, 18, 14), this.propMat(pink ? 0xf7a8c9 : greens[Math.floor(Math.random() * greens.length)]), bx, by, bz, t);
+      }
+      return t;
     };
 
     if (biomeIdx === 1) {
-      // Desert cactus.
+      // Desert: smooth cactus with arms + flower, sand rocks.
       const green = this.propMat(0x2f9e4f);
-      addMesh(this.cylGeo, green, 0.34, 1.7, 0.34, 0, 1.0, 0);
-      addMesh(this.sphereGeo, green, 0.34, 0.34, 0.34, 0, 1.85, 0);
-      addMesh(this.cylGeo, green, 0.2, 0.7, 0.2, 0.55, 1.15, 0);
-      addMesh(this.cylGeo, green, 0.2, 0.55, 0.2, -0.5, 0.95, 0);
+      mesh(new THREE.CylinderGeometry(0.3, 0.37, 1.8, 16), green, 0, 1.35, 0);
+      mesh(new THREE.SphereGeometry(0.3, 16, 12), green, 0, 2.25, 0);
+      for (const s of [-1, 1]) {
+        const horiz = mesh(new THREE.CylinderGeometry(0.16, 0.16, 0.55, 12), green, s * 0.5, 1.35, 0);
+        horiz.rotation.z = Math.PI / 2;
+        mesh(new THREE.CylinderGeometry(0.16, 0.18, 0.7, 12), green, s * 0.74, 1.62, 0);
+        mesh(new THREE.SphereGeometry(0.16, 12, 10), green, s * 0.74, 1.97, 0);
+      }
+      mesh(new THREE.SphereGeometry(0.13, 12, 10), this.propMat(0xf472b6), 0, 2.52, 0);
+      for (let i = 0; i < 3; i++) {
+        const r = mesh(new THREE.SphereGeometry(rand(0.3, 0.5), 14, 10), this.rockTexMat(), rand(-1, 1) * R * 0.6, 0.5, rand(-1, 1) * R * 0.6);
+        r.scale.y = 0.6;
+      }
     } else if (biomeIdx === 2) {
-      // Snowy pine.
-      addMesh(this.cylGeo, this.propMat(0x7a5230), 0.22, 1.0, 0.22, 0, 0.6, 0);
-      addMesh(this.coneGeo, this.propMat(0x2e7d5b), 1.15, 1.7, 1.15, 0, 1.7, 0);
-      addMesh(this.coneGeo, this.propMat(0xffffff), 0.75, 1.25, 0.75, 0, 2.55, 0);
+      // Snow: layered smooth pine + snowman + mounds.
+      mesh(new THREE.CylinderGeometry(0.14, 0.2, 0.9, 10), trunkMat, -0.5, 0.85, 0);
+      const pineAt = (x: number, z: number, s: number) => {
+        const layers: Array<[number, number, number]> = [[1.0, 1.5, 1.15], [0.78, 1.3, 2.0], [0.52, 1.1, 2.8]];
+        for (const [r, h, y] of layers) {
+          mesh(new THREE.ConeGeometry(r * s, h * s, 20), this.propMat(0x2e7d5b), x, y * s + 0.45, z);
+          const cap = mesh(new THREE.ConeGeometry(r * 0.55 * s, h * 0.45 * s, 20), this.propMat(0xffffff), x, (y + h * 0.32) * s + 0.45, z);
+          cap.castShadow = false;
+        }
+      };
+      pineAt(-0.55, 0.15, 0.85);
+      pineAt(0.6, -0.3, 0.6);
+      // Snowman.
+      mesh(new THREE.SphereGeometry(0.42, 18, 14), this.propMat(0xffffff), 0.55, 0.85, 0.55);
+      mesh(new THREE.SphereGeometry(0.28, 16, 12), this.propMat(0xffffff), 0.55, 1.5, 0.55);
+      const carrot = mesh(new THREE.ConeGeometry(0.07, 0.35, 10), this.propMat(0xff9500), 0.55, 1.52, 0.85);
+      carrot.rotation.x = Math.PI / 2;
+      for (let i = 0; i < 3; i++) {
+        const mound = mesh(new THREE.SphereGeometry(rand(0.35, 0.6), 16, 12), this.propMat(0xffffff), rand(-1, 1) * R * 0.6, 0.45, rand(-1, 1) * R * 0.6);
+        mound.scale.y = 0.45;
+      }
     } else if (biomeIdx === 3) {
-      // Palm-ish jungle tree.
-      const trunk = addMesh(this.cylGeo, this.propMat(0x8a6238), 0.24, 2.0, 0.24, 0, 1.1, 0);
-      trunk.rotation.z = 0.22;
-      addMesh(this.coneGeo, this.propMat(0x2f9e4f), 1.5, 0.7, 1.5, 0.35, 2.3, 0, Math.PI);
-      addMesh(this.icosaGeo, this.propMat(0x3cb371), 0.75, 0.6, 0.75, -0.7, 0.35, 0.4);
+      // Jungle: leaning palm with fronds + bush.
+      const palm = new THREE.Group();
+      palm.position.set(-0.3, 0.45, 0);
+      base.add(palm);
+      let px2 = 0, py2 = 0;
+      for (let i = 0; i < 3; i++) {
+        const seg = mesh(new THREE.CylinderGeometry(0.16 - i * 0.03, 0.19 - i * 0.03, 0.95, 12), this.propMat(0x8a6238), px2, py2 + 0.45, 0, palm);
+        seg.rotation.z = -0.16 - i * 0.07;
+        px2 += 0.22; py2 += 0.85;
+      }
+      const topX = px2, topY = py2 + 0.5;
+      for (let i = 0; i < 7; i++) {
+        const pivotF = new THREE.Group();
+        pivotF.position.set(topX, topY, 0);
+        pivotF.rotation.y = (i / 7) * Math.PI * 2;
+        palm.add(pivotF);
+        const frond = mesh(new THREE.ConeGeometry(0.17, 1.7, 8), this.propMat(0x2f9e4f), 0.75, 0, 0, pivotF);
+        frond.rotation.z = -1.25;
+        frond.scale.z = 0.35;
+      }
+      mesh(new THREE.SphereGeometry(0.16, 12, 10), this.propMat(0x7a5230), topX + 0.15, topY - 0.12, 0.1, palm);
+      mesh(new THREE.SphereGeometry(0.14, 12, 10), this.propMat(0x7a5230), topX - 0.1, topY - 0.16, -0.08, palm);
+      makeTree(R * 0.55, R * 0.3, 0.8);
     } else if (biomeIdx === 4) {
-      // Volcanic rock + glowing crystal.
-      addMesh(this.coneGeo, this.propMat(0x3a3230), 0.9, 1.6, 0.9, 0, 0.8, 0);
-      const crystal = addMesh(this.gemGeo, this.propMat(0xff7a3c, 0xcc4400), 0.55, 1.5, 0.55, 0.55, 0.75, 0.2);
-      crystal.rotation.z = 0.35;
+      // Volcano: dark boulders, lava pool, glowing crystal cones.
+      for (let i = 0; i < 3; i++) {
+        const b = mesh(new THREE.SphereGeometry(rand(0.45, 0.7), 16, 12), this.propMat(0x3a3230), rand(-0.8, 0.8), 0.55, rand(-0.8, 0.8));
+        b.scale.y = 0.7;
+      }
+      const lava = mesh(new THREE.CylinderGeometry(0.85, 0.85, 0.1, 20), this.propMat(0xff7a1e, 0xcc4400), 0.1, 0.48, 0.35);
+      lava.castShadow = false;
+      for (const [cx, cz, tilt] of [[-0.7, -0.3, 0.35], [0.75, -0.45, -0.28], [0.1, -0.75, 0.12]] as const) {
+        const crystal = mesh(new THREE.ConeGeometry(0.26, 1.25, 6), this.propMat(0xff7a3c, 0xcc4400), cx, 1.05, cz);
+        crystal.rotation.z = tilt;
+      }
     } else if (biomeIdx === 5) {
-      // Neon crystal cluster.
-      const c1 = addMesh(this.gemGeo, this.propMat(0x9d71ff, 0x5b2ee0), 0.7, 1.9, 0.7, 0, 1.0, 0);
-      c1.rotation.z = 0.18;
-      const c2 = addMesh(this.gemGeo, this.propMat(0x19e3ff, 0x0a7d99), 0.5, 1.3, 0.5, 0.65, 0.7, 0.25);
-      c2.rotation.z = -0.3;
+      // Neon: glowing crystal cluster on dark ground.
+      const shards: Array<[number, number, number, number, number]> = [[0, 0, 1.5, 0xff9d2e, 0.15], [0.65, 0.3, 1.05, 0x19e3ff, -0.3], [-0.6, 0.35, 0.85, 0xa34bff, 0.3], [0.25, -0.55, 0.65, 0x19e3ff, 0.45]];
+      for (const [cx, cz, len, col, tilt] of shards) {
+        const c = mesh(new THREE.ConeGeometry(0.3, len, 6), this.propMat(col, col), cx, 0.45 + len / 2, cz);
+        c.rotation.z = tilt;
+      }
+      for (let i = 0; i < 4; i++) {
+        const orb = mesh(new THREE.SphereGeometry(0.13, 12, 10), this.propMat(0x31dfff, 0x31dfff), rand(-1, 1) * R * 0.6, 0.55, rand(-1, 1) * R * 0.6);
+        orb.castShadow = false;
+      }
     } else {
-      // Meadow tree + bush.
-      addMesh(this.cylGeo, this.propMat(0x7a5230), 0.24, 1.3, 0.24, 0, 0.75, 0);
-      addMesh(this.icosaGeo, this.propMat(0x3cb371), 1.05, 1.25, 1.05, 0, 1.95, 0);
-      addMesh(this.icosaGeo, this.propMat(0x5cc86e), 0.5, 0.42, 0.5, 0.75, 0.35, 0.3);
+      // Meadow: detailed tree, bushes, flowers, waterfall strip.
+      makeTree(rand(-0.4, 0.2), 0, rand(0.9, 1.25), Math.random() < 0.25);
+      makeTree(R * 0.55, -R * 0.35, 0.65);
+      for (let i = 0; i < 3; i++) {
+        const bush = mesh(new THREE.SphereGeometry(rand(0.35, 0.5), 16, 12), this.propMat(0x3cb371), rand(-1, 1) * R * 0.7, 0.55, rand(-1, 1) * R * 0.7);
+        bush.scale.y = 0.7;
+      }
+      const flowerCols = [0xffffff, 0xffd84d, 0xf472b6];
+      for (let i = 0; i < 7; i++) {
+        mesh(new THREE.SphereGeometry(0.09, 8, 8), this.propMat(flowerCols[i % 3]), rand(-1, 1) * R * 0.75, 0.52, rand(-1, 1) * R * 0.75);
+      }
+      const fall = new THREE.Mesh(new THREE.PlaneGeometry(0.55, R * 1.15), new THREE.MeshBasicMaterial({ color: 0xbfe9ff, transparent: true, opacity: 0.55, side: THREE.DoubleSide, depthWrite: false }));
+      fall.position.set(side * -0.4, -R * 0.55, R * 0.82);
+      fall.rotation.y = rand(-0.4, 0.4);
+      base.add(fall);
     }
     group.add(base);
   }
@@ -586,7 +740,18 @@ export class PlatformGenerator {
     const mat = kind === 'star' ? this.mat.star : kind === 'coin' ? this.mat.coin : kind === 'purple' ? this.mat.gemPurple : this.mat.gemBlue;
     const mesh = new THREE.Mesh(geo, mat);
     mesh.castShadow = true;
-    if (kind === 'star') mesh.scale.setScalar(1.35);
+    if (kind === 'star') mesh.scale.setScalar(1.55);
+    else if (kind === 'coin') mesh.scale.setScalar(1.2);
+    else mesh.scale.setScalar(1.4);
+    // Soft glow puddle under gems/coins, as in the references.
+    if (kind !== 'star') {
+      const glowColor = kind === 'purple' ? 0xa34bff : kind === 'coin' ? 0xffc928 : 0x3aa0ff;
+      const glow = new THREE.Mesh(this.glowGeo, new THREE.MeshBasicMaterial({ color: glowColor, transparent: true, opacity: 0.32, depthWrite: false }));
+      glow.rotation.x = -Math.PI / 2;
+      glow.position.y = -0.88;
+      glow.renderOrder = 3;
+      mesh.add(glow);
+    }
     if (worldPos) {
       mesh.position.copy(localPos);
       this.course.add(mesh);
@@ -602,7 +767,7 @@ export class PlatformGenerator {
   }
 
   private addObstacle(platform: Platform): void {
-    const kinds: ObstacleKind[] = ['bar', 'block', 'barrier', 'hammer'];
+    const kinds: ObstacleKind[] = ['bar', 'block', 'barrier', 'hammer', 'spikeball', 'spikeball'];
     const kind = kinds[Math.floor(Math.random() * kinds.length)];
     const pivot = new THREE.Group();
     let head: THREE.Object3D | null = null;
@@ -648,15 +813,15 @@ export class PlatformGenerator {
       pivot.add(wall, capBar);
       platform.group.add(pivot);
       this.obstacles.push({ kind, platform, pivot, head: wall, speed: 0, phase: 0, range: 0, len: 0, localZ });
-    } else {
+    } else if (kind === 'hammer') {
       // Hammer: swinging striped mallet on a pivot frame.
       const postMat = this.propMat(0x3a465e);
       for (const s of [-1, 1]) {
-        const foot = cyl(yellowMat, 0.42, 0.22, s * (platform.w / 2 - 0.25), 0.11, localZ);
-        const post = cyl(postMat, 0.13, 2.1, s * (platform.w / 2 - 0.25), 1.1, localZ);
+        const foot = cyl(yellowMat, 0.42, 0.22, s * (platform.w / 2 + 0.35), 0.11, localZ);
+        const post = cyl(postMat, 0.13, 2.1, s * (platform.w / 2 + 0.35), 1.1, localZ);
         platform.group.add(foot, post);
       }
-      const cross = cyl(postMat, 0.11, platform.w - 0.3, 0, 2.15, localZ, true);
+      const cross = cyl(postMat, 0.11, platform.w + 0.7, 0, 2.15, localZ, true);
       platform.group.add(cross);
       const arm = cyl(postMat, 0.09, 1.5, 0, -0.75, 0);
       const hammerHead = cyl(this.stripeArmMat, 0.44, 1.15, 0, -1.65, 0, true);
@@ -665,6 +830,29 @@ export class PlatformGenerator {
       platform.group.add(pivot);
       head = hammerHead;
       this.obstacles.push({ kind, platform, pivot, head, speed: rand(1.4, 2.1), phase: rand(0, 6.28), range: 0.95, len: 0, localZ });
+    } else {
+      // Spiky ball: a smooth purple hazard ball with gold spikes sweeping side to side.
+      const ballG = new THREE.Group();
+      const core = new THREE.Mesh(new THREE.SphereGeometry(0.6, 24, 18), this.propMat(0xa34bff, 0x5b2ee0));
+      core.castShadow = true;
+      ballG.add(core);
+      const spikeMat = this.propMat(0xffc928);
+      const spikeGeo = new THREE.ConeGeometry(0.1, 0.42, 8);
+      const dirs: Array<[number, number, number]> = [[0, 1, 0], [0, -1, 0], [1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1], [0.7, 0.7, 0], [-0.7, 0.7, 0], [0.7, -0.7, 0], [-0.7, -0.7, 0], [0, 0.7, 0.7], [0, -0.7, 0.7], [0.7, 0, 0.7], [-0.7, 0, -0.7]];
+      const up = new THREE.Vector3(0, 1, 0);
+      for (const d of dirs) {
+        const dir = new THREE.Vector3(...d).normalize();
+        const spike = new THREE.Mesh(spikeGeo, spikeMat);
+        spike.position.copy(dir).multiplyScalar(0.72);
+        spike.quaternion.setFromUnitVectors(up, dir);
+        spike.castShadow = true;
+        ballG.add(spike);
+      }
+      ballG.position.set(0, 1.25, 0);
+      pivot.add(ballG);
+      pivot.position.set(0, 0, localZ);
+      platform.group.add(pivot);
+      this.obstacles.push({ kind, platform, pivot, head: ballG, speed: rand(1.2, 1.8), phase: rand(0, 6.28), range: Math.max(0.9, platform.w / 2 - 1.1), len: 0, localZ });
     }
   }
 
@@ -739,6 +927,10 @@ export class PlatformGenerator {
       if (o.kind === 'bar') o.pivot.rotation.y = time * o.speed + o.phase;
       else if (o.kind === 'block') o.pivot.position.x = Math.sin(time * o.speed + o.phase) * o.range;
       else if (o.kind === 'hammer') o.pivot.rotation.z = Math.sin(time * o.speed + o.phase) * o.range;
+      else if (o.kind === 'spikeball') {
+        o.pivot.position.x = Math.sin(time * o.speed + o.phase) * o.range;
+        if (o.head) { o.head.rotation.y += dt * 2.6; o.head.rotation.x += dt * 0.8; }
+      }
     }
 
     for (const c of this.collectibles) {
@@ -808,6 +1000,17 @@ export class PlatformGenerator {
         if (relY < 1.9 && Math.abs(local.z - o.localZ) < 0.75 && Math.abs(local.x - wall.position.x) < wall.scale.x / 2 + 0.45) {
           knock.set(0, 2.4, 6);
           hit = true;
+        }
+      } else if (o.kind === 'spikeball') {
+        if (o.head) {
+          const hw = new THREE.Vector3();
+          o.head.getWorldPosition(hw);
+          const dx = ballPos.x - hw.x, dy = ballPos.y - hw.y, dz = ballPos.z - hw.z;
+          if (dx * dx + dy * dy + dz * dz < 1.15 * 1.15) {
+            const d = Math.max(0.2, Math.hypot(dx, dz));
+            knock.set((dx / d) * 10, 3.5, (dz / d) * 10 - 2);
+            hit = true;
+          }
         }
       } else if (o.kind === 'hammer') {
         if (o.head) {
