@@ -232,6 +232,64 @@ button:focus-visible { outline: 3px solid var(--yellow); outline-offset: 2px; }
 .nav-card:active { transform: translateY(4px) scale(.97); box-shadow: 0 2px 0 #081f42; }
 .controls-hint { font-size: 13px; font-weight: 700; color: rgba(255,255,255,.94); text-shadow: 0 2px 8px rgba(6,24,54,.65); text-align: center; margin: 0; }
 
+/* ---------- world select cards ---------- */
+.world-cards { display: flex; gap: 12px; width: min(560px, 100%); }
+.world-card {
+  flex: 1; border-radius: 20px; padding: 10px 10px 9px;
+  background: linear-gradient(180deg, #17457f, #0d2c56);
+  border: 2.5px solid rgba(255,255,255,.25);
+  box-shadow: 0 6px 0 #081f42, 0 12px 22px rgba(6,24,54,.4), inset 0 2px 0 rgba(255,255,255,.35);
+  display: flex; flex-direction: column; gap: 5px;
+  transition: transform .08s ease, border-color .12s ease, box-shadow .12s ease;
+}
+.world-card:active { transform: translateY(3px) scale(.98); }
+.world-card.active { border-color: var(--yellow); box-shadow: 0 6px 0 #7a5200, 0 0 0 2px rgba(255,201,40,.5), 0 12px 24px rgba(6,24,54,.5); }
+.world-preview {
+  height: 72px; border-radius: 14px; position: relative; overflow: hidden;
+  display: flex; align-items: center; justify-content: center;
+}
+.world-preview svg { width: 46px; height: 46px; position: relative; z-index: 2; filter: drop-shadow(0 3px 5px rgba(0,0,0,.4)); }
+.world-classic { background: linear-gradient(180deg, #3d9bff, #a8dcff); }
+.world-christmas { background: linear-gradient(180deg, #060b2b 0%, #12305e 45%, #2a5fa3 78%, #eaf6ff 100%); }
+.world-christmas::before {
+  content: ""; position: absolute; inset: 0;
+  background: linear-gradient(100deg, transparent 8%, rgba(46,255,150,.55) 32%, rgba(49,223,255,.5) 55%, rgba(163,75,255,.45) 76%, transparent 96%);
+  filter: blur(1px);
+  animation: aurora-shift 3.2s ease-in-out infinite alternate;
+}
+.world-christmas::after {
+  content: ""; position: absolute; inset: 0;
+  background-image:
+    radial-gradient(circle 2px at 18% 30%, #fff 98%, transparent),
+    radial-gradient(circle 1.6px at 42% 18%, #fff 98%, transparent),
+    radial-gradient(circle 2.2px at 66% 38%, #fff 98%, transparent),
+    radial-gradient(circle 1.5px at 82% 22%, #fff 98%, transparent),
+    radial-gradient(circle 1.8px at 30% 55%, #fff 98%, transparent),
+    radial-gradient(circle 1.5px at 74% 62%, #fff 98%, transparent);
+}
+@keyframes aurora-shift { from { transform: translateX(-4%) skewX(-4deg); } to { transform: translateX(4%) skewX(3deg); } }
+.world-name { font-weight: 900; font-size: 16px; text-align: center; color: #fff; }
+.world-desc { font-size: 11.5px; font-weight: 700; color: var(--muted); text-align: center; }
+
+/* Christmas world HUD accents (Classic unchanged) */
+body.christmas .btn-play {
+  background: linear-gradient(180deg, #ff8a5c, #e8302e 55%, #b8121f);
+  color: #fff;
+  box-shadow: 0 7px 0 #7a0a14, 0 18px 32px rgba(6,24,54,.45), inset 0 2px 0 rgba(255,255,255,.6);
+}
+body.christmas .btn-play:active { box-shadow: 0 2px 0 #7a0a14; }
+body.christmas .hud-gems-pill { border-color: #ff5566; }
+body.christmas #hud-progress-fill { background: linear-gradient(90deg, #e8302e, #ffc928); }
+body.christmas .hud-dist-pill { background: linear-gradient(180deg, #e8302e, #8f1010); border-color: #ffb3b3; }
+.popup.candy { color: #ff8fa3; }
+.popup.gift { color: #ffd84d; }
+.skin-free-badge {
+  font-size: 11px; font-weight: 900; letter-spacing: .5px; color: #fff;
+  background: linear-gradient(180deg, #ff8a5c, #e8302e);
+  border-radius: 999px; padding: 3px 11px;
+  box-shadow: 0 2px 0 #7a0a14;
+}
+
 /* ---------- levels ---------- */
 .mode-chips { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; margin-bottom: 16px; }
 .mode-chip {

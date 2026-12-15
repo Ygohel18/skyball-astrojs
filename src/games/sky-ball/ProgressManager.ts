@@ -9,12 +9,13 @@ function defaults(): SaveData {
     totalGems: 0,
     totalCoins: 0,
     totalDistance: 0,
-    unlocked: ['classic'],
+    unlocked: ['classic', 'christmas'],
     skin: 'classic',
     sound: true,
     music: true,
     levelStars: LEVELS.map(() => 0),
     settings: { quality: 'high', cameraSens: 1, controlSens: 1, vibration: true },
+    world: 'classic',
   };
 }
 
@@ -37,6 +38,8 @@ export class ProgressManager {
           levelStars: base.levelStars.map((_, i) => parsed.levelStars?.[i] ?? 0),
         };
         if (!merged.unlocked.includes(merged.skin)) merged.skin = 'classic';
+        if (!merged.unlocked.includes('christmas')) merged.unlocked.push('christmas');
+        if (merged.world !== 'christmas') merged.world = 'classic';
         this.data = merged;
       }
     } catch {

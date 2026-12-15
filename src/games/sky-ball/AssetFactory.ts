@@ -354,15 +354,28 @@ export class AssetFactory {
   }
 
   /** Sculpted floating island with craggy rock cliff, grass overhang, optional waterfall. */
-  buildIslandBase(radius: number, withWaterfall = true, seed = 1): THREE.Group {
+  buildIslandBase(radius: number, withWaterfall = true, seed = 1, topMaterial?: THREE.Material): THREE.Group {
     const g = new THREE.Group();
     const cliff = new THREE.Mesh(craggyCliffGeo(radius * 0.96, radius * 0.14, radius * 1.15, 28, 8, seed), this.cliffMat());
     cliff.position.y = -radius * 0.58;
     cliff.castShadow = true; cliff.receiveShadow = true;
-    const grass = new THREE.Mesh(new THREE.CylinderGeometry(radius * 1.06, radius * 0.95, 0.52, 28), this.grassMat());
+    const grass = new THREE.Mesh(new THREE.CylinderGeometry(radius * 1.06, radius * 0.95, 0.52, 28), topMaterial ?? this.grassMat());
     grass.position.y = 0.15;
     grass.castShadow = true; grass.receiveShadow = true;
     g.add(cliff, grass);
+    if (topMaterial) {
+      // Icicles hanging from the snowy rim
+      const iceMat = this.paintMat(0xcdeeff, 0x9fd8ff, 0.35);
+      const icicleGeo = this.geo('icicle', () => new THREE.ConeGeometry(0.09, 0.5, 8));
+      for (let i = 0; i < 10; i++) {
+        const a = (i / 10) * Math.PI * 2 + seed;
+        const ic = new THREE.Mesh(icicleGeo, iceMat);
+        ic.position.set(Math.cos(a) * radius * 0.98, -0.28, Math.sin(a) * radius * 0.98);
+        ic.rotation.x = Math.PI;
+        ic.scale.setScalar(rand(0.7, 1.5));
+        g.add(ic);
+      }
+    }
 
     // Mossy boulder details on the edge
     for (let i = 0; i < 3; i++) {
@@ -516,6 +529,264 @@ export class AssetFactory {
     const top = new THREE.Mesh(new THREE.CylinderGeometry(0.92, 0.92, 0.14, 28), goldTop);
     top.position.y = 0.56; top.castShadow = true;
     g.add(base, spring, top);
+    return g;
+  }
+
+  /** Sparkly snow surface material for Christmas island tops. */
+  snowMat(): THREE.MeshStandardMaterial {
+    return this.mat('snow', () => {
+      const tex = makeCanvasTex(256, 256, (ctx, w, h) => {
+        ctx.fillStyle = '#f4faff';
+        ctx.fillRect(0, 0, w, h);
+        for (let i = 0; i < 500; i++) {
+          ctx.fillStyle = `rgba(190,220,245,${0.15 + Math.random() * 0.3})`;
+          ctx.beginPath();
+          ctx.ellipse(Math.random() * w, Math.random() * h, 2 + Math.random() * 5, 1.5 + Math.random() * 3, Math.random() * 3, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.fillStyle = '#ffffff';
+        for (let i = 0; i < 160; i++) ctx.fillRect(Math.random() * w, Math.random() * h, 2, 2);
+      });
+      tex.wrapS = THREE.RepeatWrapping; tex.wrapT = THREE.RepeatWrapping;
+      return new THREE.MeshStandardMaterial({ map: tex, roughness: 0.55 });
+    }) as THREE.MeshStandardMaterial;
+  }
+
+  /** Glowing warm window material for cabins (driven by day/night). */
+  windowGlowMat(): THREE.MeshStandardMaterial {
+    return this.mat('window-glow', () =>
+      new THREE.MeshStandardMaterial({ color: 0xffd98a, emissive: 0xffb84d, emissiveIntensity: 0.7, roughness: 0.4 }),
+    ) as THREE.MeshStandardMaterial;
+  }
+
+  /** Snowman with carrot nose, coal buttons, stick arms and top hat. */
+  buildSnowman(scale = 1): THREE.Group {
+    const g = new THREE.Group();
+    g.scale.setScalar(scale);
+    const snow = this.snowMat();
+    const base = new THREE.Mesh(new THREE.SphereGeometry(0.52, 22, 16), snow);
+    base.position.y = 0.42; base.scale.y = 0.85; base.castShadow = true;
+    const torso = new THREE.Mesh(new THREE.SphereGeometry(0.38, 20, 14), snow);
+    torso.position.y = 1.1; torso.castShadow = true;
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.28, 18, 14), snow);
+    head.position.y = 1.62; head.castShadow = true;
+    g.add(base, torso, head);
+    const carrot = new THREE.Mesh(new THREE.ConeGeometry(0.06, 0.34, 10), this.paintMat(0xff9500));
+    carrot.rotation.z = -Math.PI / 2;
+    carrot.position.set(0.36, 1.6, 0);
+    g.add(carrot);
+    const coal = this.paintMat(0x1c2430, 0, 0);
+    for (const [ex, ey, ez] of [[0.2, 1.72, 0.14], [0.2, 1.72, -0.14], [0.3, 1.35, 0], [0.3, 1.12, 0]] as const) {
+      const eye = new THREE.Mesh(new THREE.SphereGeometry(0.045, 8, 8), coal);
+      eye.position.set(ex, ey, ez);
+      g.add(eye);
+    }
+    const hatMat = this.paintMat(0x22242c);
+    const hatTop = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.2, 0.34, 16), hatMat);
+    hatTop.position.y = 1.98;
+    const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.34, 0.05, 16), hatMat);
+    brim.position.y = 1.84;
+    g.add(hatTop, brim);
+    const scarf = new THREE.Mesh(new THREE.TorusGeometry(0.26, 0.09, 10, 18), this.paintMat(0xd92323));
+    scarf.rotation.x = Math.PI / 2 - 0.25;
+    scarf.position.y = 1.42;
+    g.add(scarf);
+    for (const s of [-1, 1]) {
+      const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.05, 0.8, 8), this.barkMat());
+      arm.position.set(0, 1.25, s * 0.5);
+      arm.rotation.x = s * 1.1;
+      arm.castShadow = true;
+      g.add(arm);
+    }
+    return g;
+  }
+
+  /** Decorated Christmas tree: snowy pine tiers, glowing ornaments, gold star topper. */
+  buildDecoratedTree(scale = 1): THREE.Group {
+    const g = new THREE.Group();
+    g.scale.setScalar(scale);
+    const pine = this.buildTree('pine', 1);
+    g.add(pine);
+    const snow = this.snowMat();
+    for (const [r, y] of [[0.95, 1.85], [0.72, 2.6], [0.48, 3.25]] as const) {
+      const cap = new THREE.Mesh(new THREE.ConeGeometry(r * 0.72, 0.5, 20), snow);
+      cap.position.y = y;
+      cap.castShadow = true;
+      g.add(cap);
+    }
+    const ornamentCols = [0xff3355, 0xffc928, 0x31dfff, 0xa34bff];
+    for (let i = 0; i < 14; i++) {
+      const tier = Math.floor(Math.random() * 3);
+      const y = [1.5, 2.25, 2.95][tier];
+      const r = [1.0, 0.78, 0.52][tier] * rand(0.55, 0.95);
+      const a = Math.random() * Math.PI * 2;
+      const orn = new THREE.Mesh(
+        new THREE.SphereGeometry(0.09, 12, 10),
+        this.paintMat(ornamentCols[i % ornamentCols.length], ornamentCols[i % ornamentCols.length], 0.9),
+      );
+      orn.position.set(Math.cos(a) * r, y + rand(-0.15, 0.15), Math.sin(a) * r);
+      g.add(orn);
+    }
+    const star = new THREE.Mesh(this.buildStarGeo(), this.paintMat(0xffc928, 0xff9500, 1.0));
+    star.scale.setScalar(0.55);
+    star.position.y = 3.85;
+    g.add(star);
+    // Gift boxes at the base
+    const gift = this.buildGiftBox(0.5, 0xd9232e);
+    gift.position.set(0.7, 0.25, 0.3);
+    const gift2 = this.buildGiftBox(0.38, 0x2f9e4f);
+    gift2.position.set(-0.65, 0.19, 0.45);
+    g.add(gift, gift2);
+    return g;
+  }
+
+  /** Cozy wooden cabin with snow roof, glowing windows, chimney smoke puffs. */
+  buildCabin(): THREE.Group {
+    const g = new THREE.Group();
+    const wood = this.woodMat();
+    const snow = this.snowMat();
+    const walls = new THREE.Mesh(new THREE.BoxGeometry(1.9, 1.25, 1.5), wood);
+    walls.position.y = 0.62; walls.castShadow = true; walls.receiveShadow = true;
+    const roof = new THREE.Mesh(new THREE.ConeGeometry(1.75, 0.95, 4), this.barkMat());
+    roof.rotation.y = Math.PI / 4;
+    roof.scale.set(1, 1, 0.78);
+    roof.position.y = 1.72; roof.castShadow = true;
+    const roofSnow = new THREE.Mesh(new THREE.ConeGeometry(1.82, 0.5, 4), snow);
+    roofSnow.rotation.y = Math.PI / 4;
+    roofSnow.scale.set(1, 1, 0.78);
+    roofSnow.position.y = 1.95;
+    const door = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.78, 0.06), this.paintMat(0x7a3b14));
+    door.position.set(0, 0.42, 0.77);
+    g.add(walls, roof, roofSnow, door);
+    const winMat = this.windowGlowMat();
+    for (const [wx, wy] of [[-0.58, 0.8], [0.58, 0.8]] as const) {
+      const win = new THREE.Mesh(new THREE.PlaneGeometry(0.36, 0.36), winMat);
+      win.position.set(wx, wy, 0.76);
+      g.add(win);
+    }
+    const chimney = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.7, 0.3), this.stoneMat());
+    chimney.position.set(0.55, 2.05, -0.2);
+    g.add(chimney);
+    const smokeMat = this.mat('smoke', () => new THREE.MeshStandardMaterial({ color: 0xffffff, transparent: true, opacity: 0.4, roughness: 1 }));
+    for (let i = 0; i < 3; i++) {
+      const puff = new THREE.Mesh(new THREE.SphereGeometry(0.18 + i * 0.09, 12, 10), smokeMat);
+      puff.position.set(0.55 + i * 0.16, 2.55 + i * 0.3, -0.2);
+      puff.castShadow = false;
+      g.add(puff);
+    }
+    return g;
+  }
+
+  /** Wrapped gift box with ribbon cross and bow. */
+  buildGiftBox(size = 0.8, color = 0xd9232e): THREE.Group {
+    const g = new THREE.Group();
+    const box = new THREE.Mesh(new THREE.BoxGeometry(size, size * 0.78, size), this.paintMat(color));
+    box.position.y = size * 0.39;
+    box.castShadow = true; box.receiveShadow = true;
+    const ribbon = this.paintMat(0xffc928, 0x8a6500, 0.35);
+    const r1 = new THREE.Mesh(new THREE.BoxGeometry(size * 1.02, size * 0.8, size * 0.18), ribbon);
+    r1.position.y = size * 0.39;
+    const r2 = new THREE.Mesh(new THREE.BoxGeometry(size * 0.18, size * 0.8, size * 1.02), ribbon);
+    r2.position.y = size * 0.39;
+    const bowMat = ribbon;
+    for (const s of [-1, 1]) {
+      const loop = new THREE.Mesh(new THREE.TorusGeometry(size * 0.16, size * 0.05, 8, 14), bowMat);
+      loop.position.set(s * size * 0.16, size * 0.85, 0);
+      loop.rotation.z = s * 0.5;
+      g.add(loop);
+    }
+    g.add(box, r1, r2);
+    return g;
+  }
+
+  /** Candy cane (tube along a cane curve). */
+  buildCandyCane(height = 2.2): THREE.Group {
+    const g = new THREE.Group();
+    const pts: THREE.Vector3[] = [];
+    const hookR = 0.42;
+    for (let i = 0; i <= 10; i++) {
+      const t = i / 10;
+      pts.push(new THREE.Vector3(0, t * (height - hookR), 0));
+    }
+    for (let i = 1; i <= 10; i++) {
+      const a = (i / 10) * Math.PI;
+      pts.push(new THREE.Vector3(Math.sin(a) * hookR, (height - hookR) + Math.cos(a) * hookR + 0.0, 0));
+    }
+    const curve = new THREE.CatmullRomCurve3(pts);
+    const cane = new THREE.Mesh(new THREE.TubeGeometry(curve, 40, 0.11, 12), this.redWhiteMat());
+    cane.castShadow = true;
+    g.add(cane);
+    return g;
+  }
+
+  /** Six-point snowflake obstacle disc (XY plane) for the sweeper slot. */
+  buildSnowflakeObstacle(): THREE.Group {
+    const g = new THREE.Group();
+    const ice = this.paintMat(0xbfe9ff, 0x6fc4ff, 0.55);
+    const white = this.paintMat(0xffffff, 0xbfe9ff, 0.35);
+    const armGeo = this.geo('snow-arm', () => new THREE.ConeGeometry(0.17, 1.5, 8));
+    for (let i = 0; i < 6; i++) {
+      const pivotA = new THREE.Group();
+      pivotA.rotation.z = (i / 6) * Math.PI * 2;
+      const arm = new THREE.Mesh(armGeo, i % 2 ? white : ice);
+      arm.position.y = 0.85;
+      arm.castShadow = true;
+      pivotA.add(arm);
+      for (const s of [-1, 1]) {
+        const branch = new THREE.Mesh(new THREE.ConeGeometry(0.09, 0.55, 8), ice);
+        branch.position.set(s * 0.22, 0.95, 0);
+        branch.rotation.z = s * -0.9;
+        pivotA.add(branch);
+      }
+      g.add(pivotA);
+    }
+    const hub = new THREE.Mesh(new THREE.SphereGeometry(0.34, 18, 14), ice);
+    hub.castShadow = true;
+    g.add(hub);
+    return g;
+  }
+
+  /** Translucent ice barrier block with snow cap. */
+  buildIceBarrier(w: number): THREE.Group {
+    const g = new THREE.Group();
+    const iceMat = this.mat('ice-block', () =>
+      new THREE.MeshPhysicalMaterial({
+        color: 0xbfe9ff, roughness: 0.12, metalness: 0, transparent: true, opacity: 0.62,
+        clearcoat: 1, envMapIntensity: 1.6, emissive: 0x4db2ff, emissiveIntensity: 0.18,
+      }),
+    );
+    const block = new THREE.Mesh(new THREE.BoxGeometry(w, 1.55, 0.42), iceMat);
+    block.position.y = 0.78;
+    block.castShadow = true;
+    const cap = new THREE.Mesh(new THREE.BoxGeometry(w * 1.04, 0.22, 0.55), this.snowMat());
+    cap.position.y = 1.62;
+    cap.castShadow = true;
+    g.add(block, cap);
+    return g;
+  }
+
+  /** Giant smooth snowball with sparkly snow texture. */
+  buildSnowball(radius = 0.62): THREE.Mesh {
+    const m = new THREE.Mesh(new THREE.SphereGeometry(radius, 28, 20), this.snowMat());
+    m.castShadow = true; m.receiveShadow = true;
+    return m;
+  }
+
+  /** Row of icy spikes on a festive plate (spike trap slot). */
+  buildIceSpikes(width = 2.6): THREE.Group {
+    const g = new THREE.Group();
+    const plate = new THREE.Mesh(new THREE.BoxGeometry(width, 0.14, 1.1), this.paintMat(0xd9232e));
+    plate.position.y = 0.07;
+    plate.castShadow = true; plate.receiveShadow = true;
+    g.add(plate);
+    const iceMat = this.paintMat(0xcdeeff, 0x9fd8ff, 0.5);
+    const spikeGeo = this.geo('ice-spike', () => new THREE.ConeGeometry(0.17, 0.7, 10));
+    for (let i = 0; i < 5; i++) {
+      const spike = new THREE.Mesh(spikeGeo, iceMat);
+      spike.position.set(-width / 2 + 0.35 + i * ((width - 0.7) / 4), 0.45, 0);
+      spike.castShadow = true;
+      g.add(spike);
+    }
     return g;
   }
 

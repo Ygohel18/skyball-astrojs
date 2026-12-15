@@ -1,4 +1,4 @@
-import { LEVELS, MODE_INFO, SKINS, playerLevel, type GameMode, type GraphicsQuality, type SaveData } from './types';
+import { LEVELS, MODE_INFO, SKINS, playerLevel, type GameMode, type GraphicsQuality, type SaveData, type WorldMode } from './types';
 
 const $ = (id: string) => document.getElementById(id)!;
 const GEM_SVG = '<svg viewBox="0 0 24 24" class="gem-icon" aria-hidden="true"><path d="M12 2 L20 9 L12 22 L4 9 Z" fill="#c44dff"/><path d="M12 2 L16 9 L12 22 L8 9 Z" fill="#e09dff"/><path d="M4 9 H20" stroke="#f3d9ff" stroke-width="1.6"/></svg>';
@@ -21,6 +21,7 @@ const SKIN_THUMB: Record<string, string> = {
 const fmt = (n: number) => n.toLocaleString('en-US');
 
 export class UIManager {
+  onWorldSelect: ((world: WorldMode) => void) | null = null;
   selectedMode: GameMode = 'classic';
   selectedSkinId: string = 'classic';
   onPlay: ((mode: GameMode) => void) | null = null;
@@ -97,6 +98,9 @@ export class UIManager {
         document.querySelectorAll('.mode-chip').forEach((c) => c.classList.toggle('active', c === chip));
       });
     });
+    document.querySelectorAll<HTMLButtonElement>('.world-card').forEach((card) => {
+      card.addEventListener('click', () => this.onWorldSelect?.(card.dataset.world as WorldMode));
+    });
   }
 
   private handleReset(): void {
@@ -118,6 +122,13 @@ export class UIManager {
     const btn = $('btn-reset-progress');
     btn.textContent = 'Reset progress';
     btn.classList.remove('danger-armed');
+  }
+
+  setWorld(world: WorldMode): void {
+    document.querySelectorAll<HTMLButtonElement>('.world-card').forEach((c) => {
+      c.classList.toggle('active', c.dataset.world === world);
+    });
+    $('btn-play').classList.toggle('xmas', world === 'christmas');
   }
 
   openLevels(): void {
@@ -211,7 +222,7 @@ export class UIManager {
         <span class="skin-thumb" style="${SKIN_THUMB[skin.id] ?? ''}"></span>
         <span class="skin-card-name">${skin.name}</span>
         ${owned ? '' : `<span class="skin-price">${skin.currency === 'gems' ? GEM_SVG : COIN_SVG} ${fmt(skin.cost)}</span>`}
-        ${save.skin === skin.id ? '<span class="skin-equipped-badge">Equipped</span>' : ''}`;
+        ${save.skin === skin.id ? '<span class="skin-equipped-badge">Equipped</span>' : skin.id === 'christmas' ? '<span class="skin-free-badge">FREE</span>' : ''}`;
       card.addEventListener('click', () => {
         this.selectedSkinId = skin.id;
         this.onSkinPreview?.(skin.id);

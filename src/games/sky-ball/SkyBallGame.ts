@@ -5,6 +5,10 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { SMAAPass } from 'three/addons/postprocessing/SMAAPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { AssetFactory } from './AssetFactory';
+import { AuroraController } from './christmas/AuroraController';
+import { DayNightController } from './christmas/DayNightController';
+import { SantaFlybyController } from './christmas/SantaFlybyController';
+import { SnowfallSystem } from './christmas/SnowfallSystem';
 import { AudioManager } from './AudioManager';
 import { BallController, type BallEvents } from './BallController';
 import { CameraController } from './CameraController';
@@ -12,7 +16,7 @@ import { InputManager } from './InputManager';
 import { ParticleManager } from './ParticleManager';
 import { PlatformGenerator } from './PlatformGenerator';
 import { ProgressManager } from './ProgressManager';
-import { SKINS, MODE_INFO, BIOMES, BIOME_LENGTH, LEVELS, biomeIndexAt, CHECKPOINT_START_TIME, CHECKPOINT_TIME_BONUS, GEM_RUSH_LIMIT, GEM_RUSH_TARGET, TIME_LIMIT, TIME_TARGET_DISTANCE, type GameMode, type GamePhase, type GraphicsQuality, type SkinDef } from './types';
+import { SKINS, MODE_INFO, BIOMES, BIOME_LENGTH, LEVELS, biomeIndexAt, CHECKPOINT_START_TIME, CHECKPOINT_TIME_BONUS, GEM_RUSH_LIMIT, GEM_RUSH_TARGET, TIME_LIMIT, TIME_TARGET_DISTANCE, type GameMode, type GamePhase, type GraphicsQuality, type SkinDef, type WorldMode } from './types';
 import { UIManager } from './UIManager';
 
 const START = new THREE.Vector3(0, 0.5, 6);
@@ -84,6 +88,17 @@ export class SkyBallGame {
   private skyUniforms: { top: { value: THREE.Color }; mid: { value: THREE.Color }; bot: { value: THREE.Color } } | null = null;
   private hemi: THREE.HemisphereLight | null = null;
   private currentBiome = 0;
+  private worldMode: WorldMode = 'classic';
+  dayNight = new DayNightController();
+  private snowfall!: SnowfallSystem;
+  private aurora!: AuroraController;
+  private santa!: SantaFlybyController;
+  private christmasEnv: THREE.Group | null = null;
+  private christmasIslands: Decor[] = [];
+  private starsMat: THREE.PointsMaterial | null = null;
+  private sunGlowMat: THREE.SpriteMaterial | null = null;
+  private stars: THREE.Points | null = null;
+  private moon: THREE.Sprite | null = null;
   private tmpColor = new THREE.Color();
   private sea: THREE.Mesh;
   private clouds: Decor[] = [];
@@ -143,6 +158,12 @@ export class SkyBallGame {
     this.sea = this.buildSea();
     this.scene.add(this.sea);
     this.buildEnvironment();
+    this.buildChristmasEnvironment();
+    this.snowfall = new SnowfallSystem(this.scene);
+    this.aurora = new AuroraController(this.scene);
+    this.santa = new SantaFlybyController(this.scene, 0);
+    this.santa.onBells = () => { if (this.audio.soundOn) this.audio.bells(); };
+    this.santa.onSparkle = (pos) => { this.particles.burst(pos, 0xffd84d, 3, 1.2, 0.6, 0.5); };
 
     // Ball: outer group (position + squash) -> spin group (rolling) -> one glossy sphere.
     // Stripes/designs live in the skin canvas textures (no bolted-on torus/dots).
@@ -183,6 +204,9 @@ export class SkyBallGame {
     document.addEventListener('fullscreenchange', () => this.ui.refreshToggles(this.progress.data));
     this.applySkin(this.progress.data.skin);
     this.ui.selectedSkinId = this.progress.data.skin;
+    this.worldMode = this.progress.data.world;
+    this.applyWorld(this.worldMode);
+    (window as unknown as { __skyball: SkyBallGame }).__skyball = this;
 
     this.wireUI();
     this.resetCourse();
@@ -217,7 +241,8 @@ export class SkyBallGame {
       ctx.fillStyle = g;
       ctx.fillRect(0, 0, w, h);
     });
-    const sunGlow = new THREE.Sprite(new THREE.SpriteMaterial({ map: sunTex, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }));
+    this.sunGlowMat = new THREE.SpriteMaterial({ map: sunTex, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false });
+    const sunGlow = new THREE.Sprite(this.sunGlowMat);
     sunGlow.scale.set(120, 120, 1);
     sunGlow.position.set(-85, 70, -210);
     mesh.add(sunGlow);
@@ -249,6 +274,170 @@ export class SkyBallGame {
     sea.position.y = -26;
     sea.receiveShadow = false;
     return sea;
+  }
+
+  /** Switch Classic/Christmas world: theme materials, environment visibility, snowfall, HUD class. */
+  applyWorld(world: WorldMode): void {
+    this.worldMode = world;
+    this.progress.data.world = world;
+    this.progress.save();
+    this.course.setTheme(world);
+    const xmas = world === 'christmas';
+    if (this.christmasEnv) this.christmasEnv.visible = xmas;
+    for (const d of this.islands) d.group.visible = !xmas;
+    for (const b of this.balloons) b.group.visible = !xmas;
+    if (this.blimp) this.blimp.visible = !xmas;
+    if (this.snowfall) this.snowfall.points.visible = xmas;
+    if (!xmas) {
+      this.aurora.group.visible = false;
+      this.santa.group.visible = false;
+    }
+    document.body.classList.toggle('christmas', xmas);
+    this.ui.setWorld(world);
+    if (xmas) {
+      // Snap sky/lighting to the current cycle state so switching worlds never leaks the old palette.
+      const s = this.dayNight.update(0);
+      if (this.skyUniforms) {
+        this.skyUniforms.top.value.copy(s.top);
+        this.skyUniforms.mid.value.copy(s.mid);
+        this.skyUniforms.bot.value.copy(s.bot);
+      }
+      this.scene.fog!.color.copy(s.fog);
+      this.sun.color.copy(s.sunColor);
+      this.sun.intensity = s.sunIntensity;
+      this.renderer.toneMappingExposure = 1.15 + s.night * 0.25;
+      if (this.hemi) {
+        this.hemi.color.copy(s.hemiSky);
+        this.hemi.groundColor.copy(s.hemiGround);
+      }
+      if (this.sunGlowMat) this.sunGlowMat.opacity = Math.max(0, 1 - s.night * 1.4);
+    } else {
+      const b = BIOMES[biomeIndexAt(this.distance)];
+      if (this.skyUniforms) {
+        this.skyUniforms.top.value.setHex(b.skyTop);
+        this.skyUniforms.mid.value.setHex(b.skyMid);
+        this.skyUniforms.bot.value.setHex(b.skyBot);
+      }
+      this.scene.fog!.color.setHex(b.fog);
+      this.sun.color.setHex(b.sun);
+      this.sun.intensity = 2.4;
+      this.renderer.toneMappingExposure = 1.15;
+      if (this.hemi) {
+        this.hemi.color.setHex(b.skyMid);
+        this.hemi.groundColor.setHex(b.sea);
+      }
+      if (this.sunGlowMat) this.sunGlowMat.opacity = 1;
+      if (this.starsMat) this.starsMat.opacity = 0;
+      if (this.moon) (this.moon.material as THREE.SpriteMaterial).opacity = 0;
+    }
+  }
+
+  private applyDayNight(dt: number, ballPos: THREE.Vector3): void {
+    const s = this.dayNight.update(dt);
+    const k = Math.min(1, dt * 6);
+    if (this.skyUniforms) {
+      this.skyUniforms.top.value.lerp(s.top, k);
+      this.skyUniforms.mid.value.lerp(s.mid, k);
+      this.skyUniforms.bot.value.lerp(s.bot, k);
+    }
+    this.scene.fog!.color.lerp(s.fog, k);
+    this.sun.color.lerp(s.sunColor, k);
+    this.sun.intensity += (s.sunIntensity - this.sun.intensity) * k;
+    this.renderer.toneMappingExposure += ((1.15 + s.night * 0.25) - this.renderer.toneMappingExposure) * k;
+    if (this.hemi) {
+      this.hemi.color.lerp(s.hemiSky, k);
+      this.hemi.groundColor.lerp(s.hemiGround, k);
+    }
+    (this.sea.material as THREE.MeshStandardMaterial).color.lerp(this.tmpColor.setHex(0xdff2ff), k);
+    if (this.starsMat) this.starsMat.opacity = s.night * 0.95;
+    if (this.moon) (this.moon.material as THREE.SpriteMaterial).opacity = s.night * 0.95;
+    if (this.sunGlowMat) this.sunGlowMat.opacity = Math.max(0, 1 - s.night * 1.4);
+    (this.assets.windowGlowMat() as THREE.MeshStandardMaterial).emissiveIntensity = 0.5 + s.night * 2.4;
+    this.aurora.update(dt, ballPos, s.night);
+    this.snowfall.update(dt, ballPos);
+    this.santa.update(dt, this.elapsed, ballPos);
+  }
+
+  private buildChristmasEnvironment(): void {
+    this.christmasEnv = new THREE.Group();
+    const snow = this.assets.snowMat();
+    const makeXmasIsland = (variant: number, R: number) => {
+      const g = this.assets.buildIslandBase(R, variant !== 2, variant + 3, snow);
+      const onTop = (obj: THREE.Object3D, x: number, z: number, y = 0.42) => { obj.position.set(x, y, z); g.add(obj); };
+      if (variant === 1) {
+        onTop(this.assets.buildCastle(), 0, 0.3);
+        onTop(this.assets.buildDecoratedTree(0.8), R * 0.6, -R * 0.4);
+      } else if (variant === 2) {
+        onTop(this.assets.buildStoneArch(), 0, 0);
+        onTop(this.assets.buildSnowman(0.9), R * 0.45, R * 0.35);
+        onTop(this.assets.buildTree('pine', 0.85), -R * 0.55, -R * 0.3);
+      } else if (variant === 3) {
+        // Village cluster: cabins, decorated tree, lamp, gifts
+        onTop(this.assets.buildCabin(), -R * 0.35, 0.2);
+        const cabin2 = this.assets.buildCabin();
+        cabin2.rotation.y = 0.7;
+        onTop(cabin2, R * 0.4, -R * 0.3);
+        onTop(this.assets.buildDecoratedTree(0.95), 0.1, R * 0.45);
+        onTop(this.assets.buildProp('lamp'), -R * 0.5, R * 0.5);
+        onTop(this.assets.buildSnowman(0.75), R * 0.55, R * 0.35);
+      } else {
+        onTop(this.assets.buildDecoratedTree(randN(0.85, 1.15)), randN(-0.6, 0.4), randN(-0.4, 0.4));
+        onTop(this.assets.buildSnowman(randN(0.7, 1.0)), R * 0.5, R * 0.3);
+        if (Math.random() < 0.6) onTop(this.assets.buildProp('crystal'), -R * 0.45, R * 0.45);
+        if (Math.random() < 0.5) onTop(this.assets.buildGiftBox(0.55, 0x1e9e4f), R * 0.3, -R * 0.5);
+      }
+      g.rotation.y = randN(0, Math.PI * 2);
+      return g;
+    };
+
+    for (let i = 0; i < 9; i++) {
+      const isVillage = i === 0;
+      const g = makeXmasIsland(isVillage ? 3 : i % 5, isVillage ? 7 : randN(3.4, 5.4));
+      const side = i % 2 === 0 ? -1 : 1;
+      const x = side * randN(17, 46);
+      const y = randN(-3, 3);
+      g.position.set(x, y, randN(-240, 20));
+      this.christmasEnv.add(g);
+      this.christmasIslands.push({ group: g, baseX: x, drift: 0, phase: randN(0, 6.28), baseY: y });
+    }
+    this.christmasEnv.visible = false;
+    this.scene.add(this.christmasEnv);
+
+    // Stars (opacity driven by day/night)
+    {
+      const N = 700;
+      const posArr = new Float32Array(N * 3);
+      for (let i = 0; i < N; i++) {
+        const v = new THREE.Vector3(randN(-1, 1), randN(0.12, 1), randN(-1, 1)).normalize().multiplyScalar(285);
+        posArr[i * 3] = v.x; posArr[i * 3 + 1] = v.y; posArr[i * 3 + 2] = v.z;
+      }
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(posArr, 3));
+      this.starsMat = new THREE.PointsMaterial({ color: 0xffffff, size: 1.9, sizeAttenuation: false, transparent: true, opacity: 0, depthWrite: false, fog: false });
+      this.stars = new THREE.Points(geo, this.starsMat);
+      this.stars.frustumCulled = false;
+      this.scene.add(this.stars);
+    }
+    // Moon sprite
+    {
+      const tex = this.ballCanvasTexture((ctx, w, h) => {
+        const g = ctx.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, w / 2);
+        g.addColorStop(0, 'rgba(240,248,255,0.95)');
+        g.addColorStop(0.32, 'rgba(230,242,255,0.85)');
+        g.addColorStop(0.4, 'rgba(200,225,255,0.35)');
+        g.addColorStop(1, 'rgba(200,225,255,0)');
+        ctx.fillStyle = g;
+        ctx.fillRect(0, 0, w, h);
+        ctx.fillStyle = '#f7fbff';
+        ctx.beginPath(); ctx.arc(w / 2, h / 2, w * 0.16, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = 'rgba(180,205,235,0.5)';
+        ctx.beginPath(); ctx.arc(w * 0.46, h * 0.46, w * 0.045, 0, Math.PI * 2); ctx.fill();
+        ctx.beginPath(); ctx.arc(w * 0.55, h * 0.56, w * 0.035, 0, Math.PI * 2); ctx.fill();
+      });
+      this.moon = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, opacity: 0, depthWrite: false, fog: false }));
+      this.moon.scale.set(64, 64, 1);
+      this.scene.add(this.moon);
+    }
   }
 
   private buildEnvironment(): void {
@@ -515,18 +704,21 @@ export class SkyBallGame {
   private updateEnvironment(dt: number, ballPos: THREE.Vector3): void {
     this.skyDome.position.set(ballPos.x, 0, ballPos.z);
     this.sea.position.set(Math.round(ballPos.x / 20) * 20, -26, Math.round(ballPos.z / 20) * 20);
+    if (this.stars) this.stars.position.set(ballPos.x, 0, ballPos.z);
+    if (this.moon) this.moon.position.set(ballPos.x - 125, 88, ballPos.z - 235);
     for (const c of this.clouds) {
       c.group.position.x += c.drift * dt;
       if (c.group.position.x > c.baseX + 35) c.group.position.x = c.baseX - 35;
       if (c.group.position.z > ballPos.z + 38) c.group.position.z -= 260;
       else if (c.group.position.z < ballPos.z - 230) c.group.position.z += 260;
     }
-    for (const list of [this.islands, this.mountains]) {
+    for (const list of [this.islands, this.christmasIslands, this.mountains]) {
       for (const d of list) {
         if (d.group.position.z > ballPos.z + 45) {
           d.group.position.z -= 285;
-          d.group.position.x = Math.sign(d.baseX || 1) * randN(16, list === this.islands ? 44 : 118);
+          d.group.position.x = Math.sign(d.baseX || 1) * (list === this.mountains ? randN(78, 118) : randN(16, 46));
           d.baseX = d.group.position.x;
+          if (list === this.christmasIslands) d.group.rotation.y = randN(0, Math.PI * 2);
         }
       }
     }
@@ -547,6 +739,10 @@ export class SkyBallGame {
       this.blimp.position.y = 17 + Math.sin(this.elapsed * 0.3) * 1.2;
       if (this.blimp.position.z > ballPos.z + 45) this.blimp.position.z -= 300;
       else if (this.blimp.position.z < ballPos.z - 260) this.blimp.position.z += 300;
+    }
+    if (this.worldMode === 'christmas') {
+      this.applyDayNight(dt, ballPos);
+      return;
     }
     // Biome ambience: sky, fog, cloud-sea and sunlight ease into the current biome.
     const bi = biomeIndexAt(this.distance);
@@ -678,6 +874,40 @@ export class SkyBallGame {
         mat = physical({ map: tex, roughness: 0.28 });
         break;
       }
+      case 'christmas': {
+        const tex = this.ballCanvasTexture((ctx, w, h) => {
+          ctx.fillStyle = '#fdf6ee'; ctx.fillRect(0, 0, w, h);
+          // Red ribbon band with white snowflakes
+          ctx.fillStyle = '#d9232e';
+          ctx.fillRect(0, h * 0.4, w, h * 0.22);
+          ctx.strokeStyle = '#ffffff';
+          ctx.lineWidth = 4;
+          ctx.lineCap = 'round';
+          const flake = (fx: number, fy: number, r: number) => {
+            for (let a = 0; a < 6; a++) {
+              const ang = (a / 6) * Math.PI * 2;
+              ctx.beginPath();
+              ctx.moveTo(fx, fy);
+              ctx.lineTo(fx + Math.cos(ang) * r, fy + Math.sin(ang) * r);
+              ctx.stroke();
+            }
+          };
+          for (let i = 0; i < 6; i++) flake(48 + i * 86, h * 0.51, 15);
+          // Green + gold bauble dots
+          for (let i = 0; i < 22; i++) {
+            ctx.fillStyle = i % 2 ? '#1e9e4f' : '#ffc928';
+            ctx.beginPath();
+            ctx.arc(Math.random() * w, Math.random() * h, 5 + Math.random() * 4, 0, Math.PI * 2);
+            ctx.fill();
+          }
+          // Small red snowflakes on white zones
+          ctx.strokeStyle = '#e8303c';
+          ctx.lineWidth = 3;
+          for (let i = 0; i < 10; i++) flake(Math.random() * w, Math.random() * h * 0.3 + h * 0.05, 11);
+        });
+        mat = physical({ map: tex, roughness: 0.3, envMapIntensity: 1.3 });
+        break;
+      }
       case 'classic': {
         const tex = this.ballCanvasTexture((ctx, w, h) => {
           const g = ctx.createLinearGradient(0, 0, 0, h);
@@ -727,6 +957,8 @@ export class SkyBallGame {
 
   private applyGraphics(quality: GraphicsQuality): void {
     const dpr = window.devicePixelRatio || 1;
+    if (this.snowfall) this.snowfall.setCount(quality);
+    if (this.aurora) this.aurora.setQuality(quality);
     // AA: High = MSAA 4x RT + SMAA pass; Medium = MSAA RT only; Low = direct render (canvas MSAA).
     this.useComposer = quality !== 'low';
     if (this.smaapass) this.smaapass.enabled = quality === 'high';
@@ -876,6 +1108,15 @@ export class SkyBallGame {
     ui.onOpenSettings = () => this.openSettings(this.phase === 'PAUSED' ? 'PAUSED' : 'MAIN_MENU');
     ui.onCloseSettings = () => this.closeSettings();
     ui.onLevelSelect = (index) => this.startLevel(index);
+    ui.onWorldSelect = (world) => {
+      this.audio.init();
+      this.audio.click();
+      this.applyWorld(world);
+      this.resetCourse();
+      this.phase = 'MAIN_MENU';
+      this.ui.setSwitcherVisible('MAIN_MENU');
+      this.ui.updateMenuStats(this.progress.data, this.mode);
+    };
     ui.onQuality = (q) => {
       this.progress.data.settings.quality = q;
       this.progress.save();
@@ -969,6 +1210,8 @@ export class SkyBallGame {
     this.timerLeft = this.mode === 'time' ? TIME_LIMIT : this.mode === 'gems' ? GEM_RUSH_LIMIT : this.mode === 'checkpoint' ? CHECKPOINT_START_TIME : null;
     this.respawnPos.copy(START);
     this.currentBiome = 0;
+    this.dayNight.reset();
+    this.santa.resetSchedule(this.elapsed);
     this.cameraCtl.resetYaw();
     this.cameraCtl.snap(START);
   }
@@ -977,6 +1220,7 @@ export class SkyBallGame {
     this.audio.init();
     this.mode = mode;
     this.ui.selectedMode = mode;
+    this.applyWorld(this.worldMode);
     if (!keepLevel) { this.levelTarget = 0; this.levelIndex = -1; }
     this.resetCourse();
     this.phase = 'PLAYING';
@@ -985,6 +1229,8 @@ export class SkyBallGame {
     this.audio.startMusic();
     if (keepLevel && this.levelTarget > 0) {
       this.ui.banner(`LEVEL ${this.levelIndex + 1}`, `Reach ${this.levelTarget} m!`);
+    } else if (this.worldMode === 'christmas') {
+      this.ui.banner('CHRISTMAS WORLD', MODE_INFO[mode].objective);
     } else {
       this.ui.banner(MODE_INFO[mode].title, MODE_INFO[mode].objective);
     }
@@ -1332,7 +1578,11 @@ export class SkyBallGame {
     if (this.phase === 'PLAYING') {
       const biNow = biomeIndexAt(this.distance);
       const toNextBiome = Math.ceil(BIOME_LENGTH - (this.distance % BIOME_LENGTH));
-      const biomeText = `${BIOMES[biNow].name} · ${toNextBiome}m to ${BIOMES[(biNow + 1) % BIOMES.length].name}`;
+      const dnT = this.dayNight.t;
+      const phaseName = dnT < 120 ? 'Day' : dnT < 145 ? 'Sunset' : dnT < 265 ? 'Night · Aurora' : 'Sunrise';
+      const biomeText = this.worldMode === 'christmas'
+        ? `Christmas World · ${phaseName}`
+        : `${BIOMES[biNow].name} · ${toNextBiome}m to ${BIOMES[(biNow + 1) % BIOMES.length].name}`;
       this.ui.updateHUD(this.currentScore(), Math.floor(this.distance), this.progress.data.totalGems + this.gemsRun, this.combo, objective, progress01, timerText, biomeText);
     }
 

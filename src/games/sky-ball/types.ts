@@ -3,7 +3,8 @@ export type GameMode = 'classic' | 'time' | 'gems' | 'checkpoint';
 export type PlatformKind =
   | 'standard' | 'narrow' | 'moving' | 'disappearing' | 'bouncing'
   | 'slippery' | 'rotating' | 'breakable' | 'checkpoint' | 'boost';
-export type CollectibleKind = 'blue' | 'purple' | 'star' | 'coin' | 'shield' | 'lightning' | 'key';
+export type CollectibleKind = 'blue' | 'purple' | 'star' | 'coin' | 'shield' | 'lightning' | 'key' | 'candy' | 'gift';
+export type WorldMode = 'classic' | 'christmas';
 export type SkinRarity = 'Common' | 'Rare' | 'Epic' | 'Legendary';
 export type Currency = 'gems' | 'coins';
 export type GraphicsQuality = 'low' | 'medium' | 'high';
@@ -23,6 +24,7 @@ export interface SkinDef {
 }
 
 export const SKINS: SkinDef[] = [
+  { id: 'christmas', name: 'Christmas Snowball', cost: 0, currency: 'gems', rarity: 'Epic', perks: ['Free Skin', 'Festive Design', 'Snowflake Pattern'], color: 0xffffff, roughness: 0.3 },
   { id: 'classic', name: 'Classic Blue', cost: 0, currency: 'gems', rarity: 'Common', perks: ['Unique Design', 'Glossy Finish'], color: 0x1e90ff, roughness: 0.22 },
   { id: 'crimson', name: 'Crimson Ball', cost: 120, currency: 'coins', rarity: 'Common', perks: ['Unique Design', 'Glossy Finish'], color: 0xe0183c, roughness: 0.2 },
   { id: 'silver', name: 'Metallic Silver', cost: 80, currency: 'gems', rarity: 'Common', perks: ['Metallic Shine', 'Unique Design'], color: 0xd8dee8, metalness: 1, roughness: 0.3 },
@@ -54,6 +56,7 @@ export interface SaveData {
   music: boolean;
   levelStars: number[]; // index 0 = level 1, 0..3 stars, -1/locked implicit by unlock rule
   settings: SettingsData;
+  world: 'classic' | 'christmas';
 }
 
 export const MODE_INFO: Record<GameMode, { title: string; desc: string; objective: string }> = {
