@@ -1211,7 +1211,7 @@ export class SkyBallGame {
     this.respawnPos.copy(START);
     this.currentBiome = 0;
     this.dayNight.reset();
-    this.santa.resetSchedule(this.elapsed);
+    this.santa.resetSchedule(this.elapsed, !this.santa.hasFlown);
     this.cameraCtl.resetYaw();
     this.cameraCtl.snap(START);
   }
@@ -1579,7 +1579,7 @@ export class SkyBallGame {
       const biNow = biomeIndexAt(this.distance);
       const toNextBiome = Math.ceil(BIOME_LENGTH - (this.distance % BIOME_LENGTH));
       const dnT = this.dayNight.t;
-      const phaseName = dnT < 120 ? 'Day' : dnT < 145 ? 'Sunset' : dnT < 265 ? 'Night · Aurora' : 'Sunrise';
+      const phaseName = dnT < 50 ? 'Day' : dnT < 62 ? 'Sunset' : dnT < 132 ? 'Night · Aurora' : 'Sunrise';
       const biomeText = this.worldMode === 'christmas'
         ? `Christmas World · ${phaseName}`
         : `${BIOMES[biNow].name} · ${toNextBiome}m to ${BIOMES[(biNow + 1) % BIOMES.length].name}`;

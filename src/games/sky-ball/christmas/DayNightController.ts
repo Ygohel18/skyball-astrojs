@@ -20,19 +20,20 @@ interface Stop {
   night: number;
 }
 
-// Day 120s -> Sunset 25s -> Night 120s -> Sunrise 25s (290s cycle, configurable below)
+// Day 50s -> Sunset 12s -> Night 70s -> Sunrise 12s (144s cycle, configurable below).
+// Cycle starts at t=38 (late afternoon) so the first night arrives ~24s into a run.
 const STOPS: Stop[] = [
   { t: 0.0, top: 0x2b6fe0, mid: 0x63b8ff, bot: 0xeaf6ff, fog: 0xcfe8ff, sun: 0xfff2d8, sunI: 2.4, hemiSky: 0xbfe3ff, hemiGround: 0xffffff, night: 0 },
-  { t: 0.414, top: 0x2b6fe0, mid: 0x63b8ff, bot: 0xeaf6ff, fog: 0xcfe8ff, sun: 0xfff2d8, sunI: 2.4, hemiSky: 0xbfe3ff, hemiGround: 0xffffff, night: 0 },
-  { t: 0.5, top: 0x050a2b, mid: 0x101736, bot: 0x22335e, fog: 0x18264d, sun: 0x9db8ff, sunI: 0.5, hemiSky: 0x33508f, hemiGround: 0x1c2b4d, night: 1 },
-  { t: 0.914, top: 0x050a2b, mid: 0x101736, bot: 0x22335e, fog: 0x18264d, sun: 0x9db8ff, sunI: 0.5, hemiSky: 0x33508f, hemiGround: 0x1c2b4d, night: 1 },
+  { t: 0.347, top: 0x2b6fe0, mid: 0x63b8ff, bot: 0xeaf6ff, fog: 0xcfe8ff, sun: 0xfff2d8, sunI: 2.4, hemiSky: 0xbfe3ff, hemiGround: 0xffffff, night: 0 },
+  { t: 0.431, top: 0x050a2b, mid: 0x101736, bot: 0x22335e, fog: 0x18264d, sun: 0x9db8ff, sunI: 0.5, hemiSky: 0x33508f, hemiGround: 0x1c2b4d, night: 1 },
+  { t: 0.917, top: 0x050a2b, mid: 0x101736, bot: 0x22335e, fog: 0x18264d, sun: 0x9db8ff, sunI: 0.5, hemiSky: 0x33508f, hemiGround: 0x1c2b4d, night: 1 },
   { t: 1.0, top: 0x2b6fe0, mid: 0x63b8ff, bot: 0xeaf6ff, fog: 0xcfe8ff, sun: 0xfff2d8, sunI: 2.4, hemiSky: 0xbfe3ff, hemiGround: 0xffffff, night: 0 },
 ];
 
 /** Continuous day/night cycle for Christmas World. Smoothly interpolated keyframes. */
 export class DayNightController {
-  t = 0;
-  readonly CYCLE = 290;
+  t = 38;
+  readonly CYCLE = 144;
   nightFactor = 0;
   state: DayNightState = {
     top: new THREE.Color(), mid: new THREE.Color(), bot: new THREE.Color(),
@@ -66,5 +67,5 @@ export class DayNightController {
     return this.state;
   }
 
-  reset(): void { this.t = 0; this.nightFactor = 0; }
+  reset(): void { this.t = 38; this.nightFactor = 0; }
 }

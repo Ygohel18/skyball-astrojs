@@ -8,11 +8,12 @@ export class SantaFlybyController {
   private legs: THREE.Group[] = [];
   private heads: THREE.Object3D[] = [];
   private nextAt: number;
+  hasFlown = false;
   private flyT = -1;
   private duration = 16;
   private dir = 1;
   private baseY = 28;
-  private baseZ = -110;
+  private zOff = 45;
   private sparkleAcc = 0;
   onSparkle: ((pos: THREE.Vector3) => void) | null = null;
   onBells: (() => void) | null = null;
@@ -20,6 +21,7 @@ export class SantaFlybyController {
   constructor(scene: THREE.Scene, elapsed0: number) {
     this.nextAt = elapsed0 + rand(18, 30); // first visit sooner; then 90-180s
     this.buildSleigh();
+    this.group.scale.setScalar(2.0);
     this.group.visible = false;
     scene.add(this.group);
   }
@@ -154,10 +156,10 @@ export class SantaFlybyController {
     this.group.add(santa);
   }
 
-  resetSchedule(elapsed: number): void {
+  resetSchedule(elapsed: number, first = false): void {
     this.flyT = -1;
     this.group.visible = false;
-    this.nextAt = elapsed + rand(90, 180);
+    this.nextAt = elapsed + (first ? rand(12, 20) : rand(90, 180));
   }
 
   update(dt: number, elapsed: number, ballPos: THREE.Vector3): void {
@@ -165,8 +167,8 @@ export class SantaFlybyController {
       if (elapsed >= this.nextAt) {
         this.flyT = 0;
         this.dir = Math.random() < 0.5 ? 1 : -1;
-        this.baseY = rand(24, 32);
-        this.baseZ = ballPos.z - rand(85, 120);
+        this.baseY = rand(10.5, 13);
+        this.zOff = rand(38, 52);
         this.group.visible = true;
         this.group.rotation.y = this.dir > 0 ? 0 : Math.PI;
         this.onBells?.();
@@ -176,13 +178,15 @@ export class SantaFlybyController {
     const t = this.flyT / this.duration;
     if (t >= 1) {
       this.flyT = -1;
+      this.hasFlown = true;
       this.group.visible = false;
       this.nextAt = elapsed + rand(90, 180);
       return;
     }
     const x = THREE.MathUtils.lerp(-(95 * this.dir), 105 * this.dir, t);
-    const y = this.baseY + Math.sin(t * Math.PI) * 7 + Math.sin(elapsed * 2.2) * 0.5;
-    this.group.position.set(x, y, this.baseZ + Math.sin(t * Math.PI * 2) * 4);
+    const y = this.baseY + Math.sin(t * Math.PI) * 3.5 + Math.sin(elapsed * 2.2) * 0.5;
+    // Follow the ball down-track so the whole crossing stays in view.
+    this.group.position.set(ballPos.x + x * 0.55, y, ballPos.z - this.zOff + Math.sin(t * Math.PI * 2) * 3);
     // Gallop + head bob
     this.legs.forEach((leg, i) => { leg.rotation.z = Math.sin(elapsed * 7 + i * 1.7) * 0.55; });
     this.heads.forEach((h, i) => { h.rotation.z = Math.sin(elapsed * 7 + i) * 0.08; });

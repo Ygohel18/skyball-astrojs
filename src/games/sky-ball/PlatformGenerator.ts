@@ -123,6 +123,35 @@ function trackTopTexture(): THREE.CanvasTexture {
   return tex;
 }
 
+function holeTexture(): THREE.CanvasTexture {
+  const tex = canvasTexture(256, 256, (ctx, w, h) => {
+    ctx.fillStyle = '#101f38';
+    ctx.fillRect(0, 0, w, h);
+    // Diagonal hazard stripes
+    ctx.save();
+    ctx.translate(w / 2, h / 2);
+    ctx.rotate(-Math.PI / 4);
+    ctx.fillStyle = 'rgba(255,51,85,0.85)';
+    for (let x = -320; x < 320; x += 72) ctx.fillRect(x, -320, 26, 640);
+    ctx.restore();
+    // Dark center vignette so it reads as a deep hole
+    const g = ctx.createRadialGradient(w / 2, h / 2, 10, w / 2, h / 2, w * 0.62);
+    g.addColorStop(0, 'rgba(2,6,16,0.92)');
+    g.addColorStop(0.65, 'rgba(4,10,24,0.55)');
+    g.addColorStop(1, 'rgba(4,10,24,0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, w, h);
+    // Bright red border frame
+    ctx.strokeStyle = '#ff3355';
+    ctx.lineWidth = 12;
+    ctx.strokeRect(6, 6, w - 12, h - 12);
+  });
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(2, 1);
+  return tex;
+}
+
 function christmasTrackTexture(): THREE.CanvasTexture {
   const tex = canvasTexture(256, 256, (ctx, w, h) => {
     const base = ctx.createLinearGradient(0, 0, 256, 0);
@@ -411,7 +440,7 @@ export class PlatformGenerator {
     obstacleMetal: new THREE.MeshStandardMaterial({ color: 0xb8c4d4, roughness: 0.35, metalness: 0.7 }),
     gemBlue: new THREE.MeshPhysicalMaterial({ color: 0x4db2ff, emissive: 0x1664c0, emissiveIntensity: 0.55, roughness: 0.06, metalness: 0.05, clearcoat: 1, clearcoatRoughness: 0.08, iridescence: 0.5, iridescenceIOR: 1.3, flatShading: true, envMapIntensity: 2.2 }),
     gemPurple: new THREE.MeshPhysicalMaterial({ color: 0xb45cff, emissive: 0x7a2fd0, emissiveIntensity: 0.65, roughness: 0.06, metalness: 0.05, clearcoat: 1, clearcoatRoughness: 0.08, iridescence: 0.65, iridescenceIOR: 1.3, flatShading: true, envMapIntensity: 2.4 }),
-    voidHole: new THREE.MeshStandardMaterial({ color: 0x10233d, roughness: 1, metalness: 0 }),
+    voidHole: new THREE.MeshStandardMaterial({ map: holeTexture(), roughness: 1, metalness: 0 }),
     star: new THREE.MeshPhysicalMaterial({ color: 0xffc928, emissive: 0xc78a00, emissiveIntensity: 0.7, roughness: 0.25, metalness: 0.6, clearcoat: 1, envMapIntensity: 1.4 }),
     coin: new THREE.MeshPhysicalMaterial({ color: 0xffc93c, emissive: 0x7a5200, emissiveIntensity: 0.35, roughness: 0.28, metalness: 1, clearcoat: 0.6, envMapIntensity: 1.4 }),
   };
@@ -848,7 +877,9 @@ export class PlatformGenerator {
     // One straight, flat runway: constant width, centreline x = 0, height 0, no gaps.
     // Segment length here is only a gameplay spawn cadence — nothing visible is built per segment.
     const w = TRACK_WIDTH;
-    const d = kind === 'checkpoint' ? 14 : rand(10, 14);
+    const d = kind === 'checkpoint' ? 14
+      : kind === 'disappearing' || kind === 'breakable' ? rand(5, 6.5)
+      : rand(10, 14);
     const x = 0;
     const yBack = 0;
     const yFront = 0;
