@@ -286,37 +286,59 @@ export class SkyBallGame {
   }
 
   private buildSea(): THREE.Mesh {
-    const seaTex = this.ballCanvasTexture((ctx, w, h) => {
-      const rng = (() => { let a = 991; return () => { a = (a * 1664525 + 1013904223) >>> 0; return a / 4294967296; }; })();
-      const base = ctx.createLinearGradient(0, 0, 0, h);
-      base.addColorStop(0, '#9cc9ee'); base.addColorStop(0.5, '#c6e3fb'); base.addColorStop(1, '#a7d2f2');
-      ctx.fillStyle = base; ctx.fillRect(0, 0, w, h);
-      // Soft blue cloud shadows give the cloud-sea depth instead of a flat white wash.
-      for (let i = 0; i < 26; i++) {
-        const x = rng() * w, y = rng() * h, r = 24 + rng() * 46;
-        const g = ctx.createRadialGradient(x, y + 8, 4, x, y + 8, r);
+    // Larger, seam-free cloud tile: 1024x512 canvas with wrap-aware puffs and mirrored repeat.
+    // Mirrored wrapping eliminates the hard cut lines that showed at grazing angles with repeat tiles.
+    const w = 1024, h = 512;
+    const c = document.createElement('canvas');
+    c.width = w; c.height = h;
+    const ctx = c.getContext('2d')!;
+    const rng = (() => { let a = 991; return () => { a = (a * 1664525 + 1013904223) >>> 0; return a / 4294967296; }; })();
+    const base = ctx.createLinearGradient(0, 0, 0, h);
+    // Symmetric vertical gradient keeps value and slope continuous across mirrored V seams.
+    base.addColorStop(0, '#a3cef0'); base.addColorStop(0.5, '#c9e5fc'); base.addColorStop(1, '#a3cef0');
+    ctx.fillStyle = base; ctx.fillRect(0, 0, w, h);
+    // Draw a soft blob at every wrapped offset so the tile edges are continuous.
+    const blob = (x: number, y: number, r: number, paint: (cx: number, cy: number) => void): void => {
+      for (let ox = -w; ox <= w; ox += w) {
+        for (let oy = -h; oy <= h; oy += h) {
+          const px = x + ox, py = y + oy;
+          if (px + r < 0 || px - r > w || py + r < 0 || py - r > h) continue;
+          paint(px, py);
+        }
+      }
+    };
+    // Soft blue cloud shadows give the cloud-sea depth instead of a flat white wash.
+    for (let i = 0; i < 34; i++) {
+      const x = rng() * w, y = rng() * h, r = 48 + rng() * 92;
+      blob(x, y, r, (px, py) => {
+        const g = ctx.createRadialGradient(px, py + 16, 8, px, py + 16, r);
         g.addColorStop(0, 'rgba(104,154,204,0.34)');
         g.addColorStop(1, 'rgba(104,154,204,0)');
-        ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y + 8, r, 0, Math.PI * 2); ctx.fill();
-      }
-      // Billowing sunlit cloud tops (clustered puffs, brighter on the upper edge).
-      for (let c = 0; c < 12; c++) {
-        const cx = rng() * w, cy = rng() * h;
-        for (let i = 0; i < 7; i++) {
-          const x = cx + (rng() - 0.5) * 90, y = cy + (rng() - 0.5) * 44;
-          const r = 16 + rng() * 30;
-          const g = ctx.createRadialGradient(x, y - r * 0.25, 1, x, y, r);
+        ctx.fillStyle = g; ctx.beginPath(); ctx.arc(px, py + 16, r, 0, Math.PI * 2); ctx.fill();
+      });
+    }
+    // Billowing sunlit cloud tops (clustered puffs, brighter on the upper edge).
+    for (let cI = 0; cI < 16; cI++) {
+      const cx = rng() * w, cy = rng() * h;
+      for (let i = 0; i < 8; i++) {
+        const x = cx + (rng() - 0.5) * 180, y = cy + (rng() - 0.5) * 88;
+        const r = 32 + rng() * 60;
+        blob(x, y, r, (px, py) => {
+          const g = ctx.createRadialGradient(px, py - r * 0.25, 2, px, py, r);
           g.addColorStop(0, 'rgba(255,255,255,0.95)');
           g.addColorStop(0.55, 'rgba(246,252,255,0.72)');
           g.addColorStop(1, 'rgba(255,255,255,0)');
           ctx.fillStyle = g;
-          ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
-        }
+          ctx.beginPath(); ctx.arc(px, py, r, 0, Math.PI * 2); ctx.fill();
+        });
       }
-    });
-    seaTex.wrapS = THREE.RepeatWrapping;
-    seaTex.wrapT = THREE.RepeatWrapping;
-    seaTex.repeat.set(14, 14);
+    }
+    const seaTex = new THREE.CanvasTexture(c);
+    seaTex.colorSpace = THREE.SRGBColorSpace;
+    seaTex.wrapS = THREE.MirroredRepeatWrapping;
+    seaTex.wrapT = THREE.MirroredRepeatWrapping;
+    seaTex.repeat.set(9, 9);
+    seaTex.anisotropy = 8;
     const sea = new THREE.Mesh(
       new THREE.CircleGeometry(260, 48),
       new THREE.MeshStandardMaterial({ map: seaTex, color: 0xdff2ff, roughness: 1, transparent: true, opacity: 0.96 }),
