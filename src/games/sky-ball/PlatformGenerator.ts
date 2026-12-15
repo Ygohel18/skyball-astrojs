@@ -339,34 +339,6 @@ function trackSideTexture(): THREE.CanvasTexture {
   return tex;
 }
 
-function stripeArmTexture(): THREE.CanvasTexture {
-  const tex = canvasTexture(64, 128, (ctx) => {
-    for (let y = 0; y < 128; y += 32) {
-      ctx.fillStyle = '#e8302e'; ctx.fillRect(0, y, 64, 16);
-      ctx.fillStyle = '#ffffff'; ctx.fillRect(0, y + 16, 64, 16);
-    }
-  });
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(1, 3);
-  return tex;
-}
-
-function stripeWallTexture(): THREE.CanvasTexture {
-  const tex = canvasTexture(128, 128, (ctx) => {
-    ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, 128, 128);
-    ctx.save();
-    ctx.translate(64, 64); ctx.rotate(-Math.PI / 4);
-    ctx.fillStyle = '#e8302e';
-    for (let x = -160; x < 160; x += 48) ctx.fillRect(x, -160, 24, 320);
-    ctx.restore();
-  });
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(2, 1);
-  return tex;
-}
-
 function chevronTexture(): THREE.CanvasTexture {
   return canvasTexture(256, 256, (ctx) => {
     ctx.clearRect(0, 0, 256, 256);
@@ -462,10 +434,8 @@ export class PlatformGenerator {
   private coneGeo = new THREE.ConeGeometry(1, 1, 6);
   private cylGeo = new THREE.CylinderGeometry(1, 1, 1, 14);
   private gemGeo = gemGeometry();
-  private coinGeo = new THREE.CylinderGeometry(0.42, 0.42, 0.09, 24).rotateX(Math.PI / 2);
   private glowGeo = new THREE.CircleGeometry(0.58, 20);
-  private stripeArmMat = new THREE.MeshStandardMaterial({ map: stripeArmTexture(), roughness: 0.4 });
-  private stripeWallMat = new THREE.MeshStandardMaterial({ map: stripeWallTexture(), roughness: 0.5 });
+  private glowMats = new Map<number, THREE.MeshBasicMaterial>();
   private chevronMat = new THREE.MeshBasicMaterial({ map: chevronTexture(), transparent: true, depthWrite: false });
   private archMat = new THREE.MeshStandardMaterial({ color: 0xffb02e, emissive: 0xff8a00, emissiveIntensity: 0.8, metalness: 0.3, roughness: 0.35 });
   private archGlowMat = new THREE.MeshStandardMaterial({ color: 0x9be9ff, emissive: 0x31dfff, emissiveIntensity: 1.4, roughness: 0.3 });
@@ -682,6 +652,29 @@ export class PlatformGenerator {
     m.scale.set(sx, sy, sz);
     m.position.set(x, y, z);
     m.castShadow = true; m.receiveShadow = true;
+    return m;
+  }
+
+  // ---- Cached geometry helpers for crafted obstacle/collectible rigs (RCI-107) ----
+  private roundedGeo(w: number, h: number, d: number, r = 0.05): THREE.BufferGeometry {
+    return this.assets.geo('rbox-' + w.toFixed(2) + '-' + h.toFixed(2) + '-' + d.toFixed(2) + '-' + r.toFixed(2), () => new RoundedBoxGeometry(w, h, d, 3, r));
+  }
+  private cylShape(rTop: number, rBot: number, h: number, seg = 16): THREE.BufferGeometry {
+    return this.assets.geo('ocyl-' + rTop + '-' + rBot + '-' + h + '-' + seg, () => new THREE.CylinderGeometry(rTop, rBot, h, seg));
+  }
+  private torusShape(radius: number, tube: number, radialSeg = 8, tubularSeg = 24, arc = Math.PI * 2): THREE.BufferGeometry {
+    return this.assets.geo('otor-' + radius + '-' + tube + '-' + radialSeg + '-' + tubularSeg + '-' + arc.toFixed(3), () => new THREE.TorusGeometry(radius, tube, radialSeg, tubularSeg, arc));
+  }
+  private coneShape(r: number, h: number, seg = 12): THREE.BufferGeometry {
+    return this.assets.geo('ocone-' + r + '-' + h + '-' + seg, () => new THREE.ConeGeometry(r, h, seg));
+  }
+  private sphereShape(r: number, wSeg = 16, hSeg = 12): THREE.BufferGeometry {
+    return this.assets.geo('osph-' + r + '-' + wSeg + '-' + hSeg, () => new THREE.SphereGeometry(r, wSeg, hSeg));
+  }
+  private part(g: THREE.BufferGeometry, mat: THREE.Material, x = 0, y = 0, z = 0, shadow = true): THREE.Mesh {
+    const m = new THREE.Mesh(g, mat);
+    m.position.set(x, y, z);
+    m.castShadow = shadow; m.receiveShadow = shadow;
     return m;
   }
 
@@ -1053,16 +1046,35 @@ export class PlatformGenerator {
     if (kind === 'gift') {
       mesh = this.assets.buildGiftBox(0.85, Math.random() < 0.5 ? 0xd9232e : 0x1e9e4f);
       mesh.scale.setScalar(1.05);
+    } else if (kind === 'coin') {
+      // Struck coin: rounded body, raised outer rim, inner bezel, embossed star on both faces.
+      const coin = new THREE.Group();
+      const body = this.part(this.cylShape(0.4, 0.4, 0.1, 28), this.mat.coin, 0, 0, 0);
+      body.rotation.x = Math.PI / 2;
+      const rim = this.part(this.torusShape(0.4, 0.055, 10, 30), this.mat.coin, 0, 0, 0);
+      const bezel = this.part(this.torusShape(0.29, 0.024, 8, 26), this.mat.coin, 0, 0, 0.02);
+      const embossMat = this.assets.paintMat(0xffdf6b, 0x9a6400, 0.55);
+      const face = this.part(this.assets.buildStarGeo(), embossMat, 0, 0, 0.055, false);
+      face.scale.setScalar(0.52);
+      const faceBack = this.part(this.assets.buildStarGeo(), embossMat, 0, 0, -0.055, false);
+      faceBack.scale.setScalar(0.52);
+      faceBack.rotation.y = Math.PI;
+      for (let i = 0; i < 8; i++) {
+        const a = (i / 8) * Math.PI * 2;
+        const stud = this.part(this.sphereShape(0.032, 8, 6), embossMat, Math.cos(a) * 0.345, Math.sin(a) * 0.345, 0.045, false);
+        stud.scale.z = 0.8;
+        coin.add(stud);
+      }
+      coin.add(body, rim, bezel, face, faceBack);
+      mesh = coin;
     } else {
       const geo = kind === 'star' ? this.starGeo
-        : kind === 'coin' ? this.coinGeo
         : kind === 'shield' ? this.shieldGeo
         : kind === 'lightning' ? this.boltGeo
         : kind === 'key' ? this.keyGeo
         : kind === 'candy' ? this.candyGeo
         : this.gemGeo;
       const mat = kind === 'star' ? this.mat.star
-        : kind === 'coin' ? this.mat.coin
         : kind === 'shield' ? this.assets.paintMat(0x2f8bff, 0x1664c0, 0.8)
         : kind === 'lightning' ? this.assets.paintMat(0xffd84d, 0xcc9500, 1.1)
         : kind === 'key' ? this.assets.paintMat(0xffc928, 0x8a6500, 0.5)
@@ -1075,30 +1087,34 @@ export class PlatformGenerator {
     else if (kind === 'coin') mesh.scale.setScalar(1.2);
     else if (kind === 'key') {
       mesh.scale.setScalar(1.5);
-      // Shaft + teeth merged visually as children (key silhouette).
+      // Shaft + rounded teeth merged visually as children (key silhouette).
       const gold = this.assets.paintMat(0xffc928, 0x8a6500, 0.5);
-      const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.55, 10), gold);
+      const shaft = this.part(this.cylShape(0.05, 0.05, 0.55, 10), gold, 0.3, 0, 0);
       shaft.rotation.z = Math.PI / 2;
-      shaft.position.x = 0.3;
+      const toothGeo = this.roundedGeo(0.07, 0.22, 0.09, 0.022);
       mesh.add(shaft);
-      for (const tx of [0.42, 0.55]) {
-        const tooth = new THREE.Mesh(this.unitBox, gold);
-        tooth.scale.set(0.06, 0.22, 0.08);
-        tooth.position.set(tx, -0.16, 0);
-        mesh.add(tooth);
-      }
+      for (const tx of [0.42, 0.55]) mesh.add(this.part(toothGeo, gold, tx, -0.16, 0));
     }
     else mesh.scale.setScalar(1.4);
     if (kind === 'shield') {
-      const starChild = new THREE.Mesh(this.starGeo, this.assets.paintMat(0xffffff));
+      const rimChild = new THREE.Mesh(this.shieldGeo, this.assets.paintMat(0x9fd8ff, 0x4aa8ff, 0.75));
+      rimChild.scale.set(1.1, 1.1, 0.72);
+      rimChild.position.z = -0.03;
+      mesh.add(rimChild);
+      const starChild = new THREE.Mesh(this.starGeo, this.assets.paintMat(0xffffff, 0xbfe8ff, 0.4));
       starChild.scale.setScalar(0.55);
       starChild.position.z = 0.09;
       mesh.add(starChild);
     }
-    // Soft glow puddle under gems/coins, as in the references.
+    // Soft glow puddle under gems/coins, as in the references (materials cached per colour).
     if (kind !== 'star') {
       const glowColor = kind === 'purple' ? (this.theme === 'christmas' ? 0xe8303c : 0xa34bff) : kind === 'coin' || kind === 'key' || kind === 'gift' ? 0xffc928 : kind === 'lightning' ? 0xffd84d : kind === 'candy' ? 0xff5566 : 0x3aa0ff;
-      const glow = new THREE.Mesh(this.glowGeo, new THREE.MeshBasicMaterial({ color: glowColor, transparent: true, opacity: 0.32, depthWrite: false }));
+      let glowMat = this.glowMats.get(glowColor);
+      if (!glowMat) {
+        glowMat = new THREE.MeshBasicMaterial({ color: glowColor, transparent: true, opacity: 0.32, depthWrite: false });
+        this.glowMats.set(glowColor, glowMat);
+      }
+      const glow = new THREE.Mesh(this.glowGeo, glowMat);
       glow.rotation.x = -Math.PI / 2;
       glow.position.y = -0.88;
       glow.renderOrder = 3;
@@ -1126,36 +1142,55 @@ export class PlatformGenerator {
     let head: THREE.Object3D | null = null;
     const localZ = rand(-platform.d / 4, platform.d / 4);
     const yellow = this.assets.paintMat(0xffc928);
+    const gold = this.assets.paintMat(0xffc928, 0x7a5200, 0.3);
+    const red = this.assets.paintMat(0xe22c2e);
+    const green = this.assets.paintMat(0x1e9e4f);
     const darkMetal = this.assets.metalMat(0x3a465e, 0.4);
-    const cyl = (mat: THREE.Material, r: number, len: number, x: number, y: number, z: number, axisX = false) => {
-      const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, len, 18), mat);
-      m.position.set(x, y, z);
-      if (axisX) m.rotation.z = Math.PI / 2;
-      m.castShadow = true; m.receiveShadow = true;
-      return m;
-    };
+    const chrome = this.assets.metalMat(0xe2eaf4, 0.2);
+    const redGlow = this.assets.paintMat(0xff3355, 0xff0033, 1.8);
+    const snow = this.assets.snowMat();
+    const baseTrimMat = xmas ? gold : chrome;
+    const postMat = xmas ? green : darkMetal;
 
     if (kind === 'bar') {
       const len = platform.w * 1.3;
+      const base = this.part(this.cylShape(0.66, 0.74, 0.22, 28), xmas ? snow : yellow, 0, 0.11, 0);
+      const baseTrim = this.part(this.torusShape(0.67, 0.06, 10, 32), baseTrimMat, 0, 0.22, 0);
+      baseTrim.rotation.x = Math.PI / 2;
+      const column = this.part(this.cylShape(0.22, 0.32, 0.78, 20), postMat, 0, 0.6, 0);
+      const collar = this.part(this.torusShape(0.26, 0.055, 10, 24), xmas ? red : chrome, 0, 0.82, 0);
+      collar.rotation.x = Math.PI / 2;
+      pivot.add(base, baseTrim, column, collar);
       if (xmas) {
-        // Spinning snowflake sweeper on a snowy machine base.
-        const base = cyl(this.assets.snowMat(), 0.62, 0.3, 0, 0.15, 0);
-        const column = cyl(darkMetal, 0.28, 0.8, 0, 0.65, 0);
+        // Spinning snowflake sweeper on a snowy machine base with gold bands.
+        const cap = this.part(this.cylShape(0.3, 0.22, 0.16, 20), gold, 0, 1.02, 0);
         const flake = this.assets.buildSnowflakeObstacle();
         flake.position.y = 1.55;
-        pivot.add(base, column, flake);
+        pivot.add(cap, flake);
         head = flake;
       } else {
-        const base = cyl(yellow, 0.6, 0.28, 0, 0.14, 0);
-        const column = cyl(darkMetal, 0.3, 0.8, 0, 0.65, 0);
-        const cap = cyl(yellow, 0.4, 0.18, 0, 1.1, 0);
-        const arm = cyl(this.assets.redWhiteMat(), 0.17, len, 0, 0.95, 0, true);
-        const tipGeo = this.assets.geo('sweeper-tip', () => new THREE.SphereGeometry(0.3, 18, 14));
-        const tipMat = this.assets.paintMat(0xe8302e);
-        const tipL = new THREE.Mesh(tipGeo, tipMat);
-        tipL.position.set(-len / 2, 0.95, 0); tipL.castShadow = true;
-        const tipR = tipL.clone(); tipR.position.x = len / 2;
-        pivot.add(base, column, cap, arm, tipL, tipR);
+        // Spinning candy-striped sweeper arm with chrome collars, gold end caps & red knobs.
+        const cap = this.part(this.cylShape(0.4, 0.46, 0.16, 24), yellow, 0, 1.04, 0);
+        const capRing = this.part(this.torusShape(0.43, 0.05, 10, 26), chrome, 0, 1.13, 0);
+        capRing.rotation.x = Math.PI / 2;
+        const beacon = this.part(this.sphereShape(0.09, 12, 10), redGlow, 0, 1.25, 0, false);
+        const arm = this.part(
+          this.assets.geo('sweeper-arm-' + len.toFixed(2), () => new THREE.CylinderGeometry(0.17, 0.17, len - 0.5, 22)),
+          this.assets.redWhiteMat(), 0, 0.95, 0,
+        );
+        arm.rotation.z = Math.PI / 2;
+        const collarGeo = this.assets.geo('sweeper-collar', () => new THREE.CylinderGeometry(0.21, 0.21, 0.16, 18));
+        const centerCollar = this.part(collarGeo, chrome, 0, 0.95, 0);
+        centerCollar.rotation.z = Math.PI / 2;
+        pivot.add(cap, capRing, beacon, arm, centerCollar);
+        for (const s of [-1, 1]) {
+          const endCap = this.part(this.cylShape(0.25, 0.27, 0.24, 20), gold, s * (len / 2 - 0.22), 0.95, 0);
+          endCap.rotation.z = Math.PI / 2;
+          const midCollar = this.part(collarGeo, chrome, s * len * 0.22, 0.95, 0);
+          midCollar.rotation.z = Math.PI / 2;
+          const knob = this.part(this.sphereShape(0.24, 18, 14), red, s * (len / 2 + 0.02), 0.95, 0);
+          pivot.add(endCap, midCollar, knob);
+        }
       }
       pivot.position.set(0, 0, localZ);
       platform.group.add(pivot);
@@ -1171,7 +1206,21 @@ export class PlatformGenerator {
         pivot.add(topGift);
         head = gift;
       } else {
-        const block = this.box(this.assets.yellowBlackMat(), 1.3, 1.3, 1.3, 0, 0.65, 0);
+        // Hazard-striped steel block with bolted corner posts, cap plates and a warning beacon.
+        const block = new THREE.Group();
+        const body = this.part(this.roundedGeo(1.26, 1.22, 1.26, 0.09), this.assets.yellowBlackMat(), 0, 0.68, 0);
+        const topPlate = this.part(this.roundedGeo(1.34, 0.14, 1.34, 0.05), chrome, 0, 1.33, 0);
+        const botPlate = this.part(this.roundedGeo(1.34, 0.12, 1.34, 0.05), darkMetal, 0, 0.06, 0);
+        block.add(body, topPlate, botPlate);
+        const cornerGeo = this.roundedGeo(0.14, 1.3, 0.14, 0.04);
+        const rivetGeo = this.sphereShape(0.045, 8, 6);
+        for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+          block.add(this.part(cornerGeo, darkMetal, sx * 0.61, 0.68, sz * 0.61));
+          block.add(this.part(rivetGeo, yellow, sx * 0.5, 1.41, sz * 0.5, false));
+        }
+        const beaconBase = this.part(this.cylShape(0.14, 0.18, 0.1, 14), darkMetal, 0, 1.45, 0);
+        const beacon = this.part(this.sphereShape(0.12, 14, 10), redGlow, 0, 1.56, 0, false);
+        block.add(beaconBase, beacon);
         pivot.add(block);
         head = block;
       }
@@ -1181,30 +1230,58 @@ export class PlatformGenerator {
     } else if (kind === 'roller') {
       const roller = new THREE.Group();
       if (xmas) {
-        // Giant snowball with ornament dots so its roll reads.
+        // Giant snowball with ornament dots on both flanks so its roll reads.
         const ball = this.assets.buildSnowball(0.62);
         roller.add(ball);
         const dotCols = [0xff3355, 0xffc928, 0x31dfff];
-        for (let i = 0; i < 6; i++) {
-          const a = (i / 6) * Math.PI * 2;
-          const dot = new THREE.Mesh(this.sphereGeo, this.assets.paintMat(dotCols[i % 3], dotCols[i % 3], 0.8));
-          dot.scale.setScalar(0.11);
-          dot.position.set(Math.cos(a) * 0.6, Math.sin(a) * 0.45, 0.3);
-          roller.add(dot);
+        for (let i = 0; i < 8; i++) {
+          const a = (i / 8) * Math.PI * 2;
+          for (const zs of [-1, 1]) {
+            const dot = this.part(
+              this.sphereShape(0.09, 12, 10), this.assets.paintMat(dotCols[i % 3], dotCols[i % 3], 0.8),
+              Math.cos(a) * 0.54, Math.sin(a) * 0.54, zs * 0.26, false,
+            );
+            roller.add(dot);
+          }
         }
       } else {
-        const barrel = cyl(this.assets.paintMat(0xd92b2b), 0.52, 1.7, 0, 0, 0, true);
-        roller.add(barrel);
-        const spikeGeo = this.assets.geo('roller-spike', () => new THREE.ConeGeometry(0.09, 0.34, 8));
-        const spikeMat = this.assets.metalMat(0xd8dee8, 0.25);
+        // Bulging candy-red stave barrel with gold bands, chrome caps and radial chrome spikes.
+        const barrelGeo = this.assets.geo('roller-barrel', () => {
+          const profile = [
+            new THREE.Vector2(0.0, -0.84), new THREE.Vector2(0.38, -0.84), new THREE.Vector2(0.5, -0.68),
+            new THREE.Vector2(0.56, -0.34), new THREE.Vector2(0.58, 0.0), new THREE.Vector2(0.56, 0.34),
+            new THREE.Vector2(0.5, 0.68), new THREE.Vector2(0.38, 0.84), new THREE.Vector2(0.0, 0.84),
+          ];
+          const g = new THREE.LatheGeometry(profile, 26);
+          g.rotateZ(Math.PI / 2);
+          return g;
+        });
+        roller.add(this.part(barrelGeo, this.assets.paintMat(0xd92b2b, 0x5a0c0c, 0.12), 0, 0, 0));
+        for (const bx of [-0.62, 0, 0.62]) {
+          const radius = bx === 0 ? 0.59 : 0.57;
+          const band = this.part(this.torusShape(radius, 0.055, 10, 26), bx === 0 ? yellow : gold, bx, 0, 0);
+          band.rotation.y = Math.PI / 2;
+          roller.add(band);
+        }
+        for (const s of [-1, 1]) {
+          const cap = this.part(this.cylShape(0.36, 0.4, 0.14, 22), chrome, s * 0.86, 0, 0);
+          cap.rotation.z = Math.PI / 2;
+          const lug = this.part(this.torusShape(0.16, 0.05, 8, 18), yellow, s * 0.94, 0, 0);
+          lug.rotation.y = Math.PI / 2;
+          roller.add(cap, lug);
+        }
+        const spikeGeo = this.assets.geo('roller-spike', () => new THREE.ConeGeometry(0.09, 0.34, 10));
+        const collarGeo = this.assets.geo('roller-spike-collar', () => new THREE.CylinderGeometry(0.11, 0.13, 0.08, 10));
+        const spikeMat = this.assets.metalMat(0xe2eaf4, 0.22);
         for (let ringI = 0; ringI < 5; ringI++) {
           for (let s = 0; s < 6; s++) {
             const a = (s / 6) * Math.PI * 2 + ringI * 0.5;
-            const spike = new THREE.Mesh(spikeGeo, spikeMat);
-            spike.position.set(-0.68 + ringI * 0.34, Math.cos(a) * 0.6, Math.sin(a) * 0.6);
-            spike.rotation.x = -a + Math.PI / 2;
-            spike.castShadow = true;
-            roller.add(spike);
+            const dirY = Math.cos(a), dirZ = Math.sin(a);
+            const collar = this.part(collarGeo, yellow, -0.68 + ringI * 0.34, dirY * 0.56, dirZ * 0.56);
+            collar.rotation.x = a;
+            const spike = this.part(spikeGeo, spikeMat, -0.68 + ringI * 0.34, dirY * 0.7, dirZ * 0.7);
+            spike.rotation.x = a;
+            roller.add(collar, spike);
           }
         }
       }
@@ -1214,26 +1291,61 @@ export class PlatformGenerator {
       platform.group.add(pivot);
       this.obstacles.push({ kind, platform, pivot, head: roller, speed: rand(1.0, 1.6), phase: rand(0, 6.28), range: Math.max(0.9, platform.w / 2 - 1.2), len: 0, localZ });
     } else if (kind === 'hammer') {
+      // Twin gantry columns with base plates, collars, diagonal braces and end finials.
       for (const s of [-1, 1]) {
-        const foot = cyl(xmas ? this.assets.snowMat() : yellow, 0.44, 0.22, s * (platform.w / 2 + 0.4), 0.11, localZ);
-        const post = cyl(xmas ? this.assets.paintMat(0x2f9e4f) : darkMetal, 0.13, 2.1, s * (platform.w / 2 + 0.4), 1.1, localZ);
-        platform.group.add(foot, post);
+        const px = s * (platform.w / 2 + 0.4);
+        const foot = this.part(this.cylShape(0.5, 0.58, 0.24, 24), xmas ? snow : yellow, px, 0.12, localZ);
+        const footTrim = this.part(this.torusShape(0.5, 0.05, 8, 24), baseTrimMat, px, 0.24, localZ);
+        footTrim.rotation.x = Math.PI / 2;
+        const post = this.part(this.cylShape(0.12, 0.17, 2.0, 16), postMat, px, 1.12, localZ);
+        const postCollar = this.part(this.torusShape(0.16, 0.045, 8, 18), xmas ? red : yellow, px, 2.02, localZ);
+        postCollar.rotation.x = Math.PI / 2;
+        const brace = this.part(this.cylShape(0.05, 0.05, 0.92, 8), darkMetal, px - s * 0.4, 1.97, localZ);
+        brace.rotation.z = s * 1.13;
+        platform.group.add(foot, footTrim, post, postCollar, brace);
       }
-      const cross = cyl(darkMetal, 0.11, platform.w + 0.8, 0, 2.18, localZ, true);
+      const cross = this.part(
+        this.assets.geo('hammer-beam-' + platform.w.toFixed(2), () => new THREE.CylinderGeometry(0.11, 0.11, platform.w + 0.8, 16)),
+        darkMetal, 0, 2.18, localZ,
+      );
+      cross.rotation.z = Math.PI / 2;
       platform.group.add(cross);
-      const arm = cyl(darkMetal, 0.09, 1.5, 0, -0.75, 0);
+      for (const s of [-1, 1]) {
+        platform.group.add(this.part(this.sphereShape(0.15, 12, 10), s === 1 ? (xmas ? gold : red) : (xmas ? red : gold), s * (platform.w / 2 + 0.72), 2.18, localZ));
+      }
+      const arm = this.part(this.cylShape(0.085, 0.085, 1.5, 12), darkMetal, 0, -0.75, 0);
       pivot.add(arm);
       if (xmas) {
-        // Giant red ornament mallet with gold cap.
-        const orn = new THREE.Mesh(new THREE.SphereGeometry(0.55, 24, 18), this.assets.paintMat(0xd9232e, 0x8a0f1c, 0.35));
+        // Giant glossy red ornament mallet with gold cap, neck band, belt and snow dusting.
+        const orn = this.part(this.assets.geo('orn-mallet', () => new THREE.SphereGeometry(0.55, 26, 20)), this.assets.paintMat(0xd9232e, 0x6a0c14, 0.25), 0, -1.65, 0);
         orn.scale.set(1.25, 1, 1);
-        orn.position.set(0, -1.65, 0);
-        orn.castShadow = true;
-        const capTop = cyl(this.assets.paintMat(0xffc928, 0x8a6500, 0.4), 0.16, 0.2, 0, -1.08, 0);
-        pivot.add(orn, capTop);
+        const capTop = this.part(this.cylShape(0.17, 0.19, 0.22, 18), gold, 0, -1.07, 0);
+        const capRing = this.part(this.torusShape(0.19, 0.045, 8, 18), gold, 0, -1.17, 0);
+        capRing.rotation.x = Math.PI / 2;
+        const belt = this.part(this.torusShape(0.56, 0.05, 10, 30), gold, 0, -1.65, 0);
+        belt.rotation.y = Math.PI / 2;
+        const snowDust = this.part(this.sphereShape(0.2, 12, 10), snow, -0.36, -1.28, 0.14, false);
+        snowDust.scale.set(1.3, 0.55, 1.1);
+        pivot.add(orn, capTop, capRing, belt, snowDust);
         head = orn;
       } else {
-        const mallet = cyl(this.assets.redWhiteMat(), 0.45, 1.25, 0, -1.65, 0, true);
+        // Candy-striped mallet drum with chrome end caps, gold lugs and a center hub band.
+        const mallet = new THREE.Group();
+        const drum = this.part(this.assets.geo('mallet-drum', () => new THREE.CylinderGeometry(0.44, 0.44, 1.18, 26)), this.assets.redWhiteMat(), 0, 0, 0);
+        drum.rotation.z = Math.PI / 2;
+        mallet.add(drum);
+        for (const s of [-1, 1]) {
+          const cap = this.part(this.cylShape(0.47, 0.47, 0.12, 24), chrome, s * 0.62, 0, 0);
+          cap.rotation.z = Math.PI / 2;
+          const rim = this.part(this.torusShape(0.45, 0.06, 10, 26), chrome, s * 0.62, 0, 0);
+          rim.rotation.y = Math.PI / 2;
+          const hubCap = this.part(this.sphereShape(0.12, 12, 10), yellow, s * 0.72, 0, 0);
+          mallet.add(cap, rim, hubCap);
+        }
+        const band = this.part(this.torusShape(0.455, 0.055, 10, 26), yellow, 0, 0, 0);
+        band.rotation.y = Math.PI / 2;
+        mallet.add(band);
+        mallet.position.set(0, -1.65, 0);
         pivot.add(mallet);
         head = mallet;
       }
@@ -1241,48 +1353,106 @@ export class PlatformGenerator {
       platform.group.add(pivot);
       this.obstacles.push({ kind, platform, pivot, head, speed: rand(1.3, 2.0), phase: rand(0, 6.28), range: 0.95, len: 0, localZ });
     } else if (kind === 'crane') {
-      const sideX = platform.w / 2 + 0.45;
-      const foot = cyl(xmas ? this.assets.snowMat() : yellow, 0.46, 0.24, sideX, 0.12, localZ);
-      const post = cyl(darkMetal, 0.14, 2.6, sideX, 1.3, localZ);
-      const boom = cyl(darkMetal, 0.1, platform.w + 0.4, 0.1, 2.62, localZ, true);
-      platform.group.add(foot, post, boom);
-      const chain = cyl(this.assets.metalMat(0x8d99ab, 0.35), 0.045, 1.5, 0, -0.75, 0);
-      pivot.add(chain);
-      if (xmas) {
-        // Peppermint ornament ball.
-        const ball = new THREE.Mesh(new THREE.SphereGeometry(0.54, 24, 18), this.assets.redWhiteMat());
-        ball.position.set(0, -1.65, 0); ball.castShadow = true;
-        pivot.add(ball);
-        head = ball;
-      } else {
-        const ball = new THREE.Mesh(new THREE.SphereGeometry(0.52, 24, 18), this.assets.metalMat(0x4b5563, 0.32));
-        ball.position.set(0, -1.65, 0); ball.castShadow = true;
-        pivot.add(ball);
-        head = ball;
-      }
-      pivot.position.set(-platform.w / 4, 2.62, localZ);
-      platform.group.add(pivot);
-      this.obstacles.push({ kind, platform, pivot, head, speed: rand(1.1, 1.7), phase: rand(0, 6.28), range: 0.85, len: 0, localZ });
+        // Gantry post, braced boom, counterweight and sheave.
+        const sideX = platform.w / 2 + 0.45;
+        const tipX = 0.1 - (platform.w + 0.4) / 2;
+        const foot = this.part(this.cylShape(0.52, 0.6, 0.24, 24), xmas ? snow : yellow, sideX, 0.12, localZ);
+        const footTrim = this.part(this.torusShape(0.5, 0.05, 8, 24), baseTrimMat, sideX, 0.24, localZ);
+        footTrim.rotation.x = Math.PI / 2;
+        const post = this.part(this.cylShape(0.12, 0.17, 2.6, 16), postMat, sideX, 1.3, localZ);
+        const postRing = this.part(this.torusShape(0.16, 0.045, 8, 18), xmas ? red : yellow, sideX, 2.4, localZ);
+        postRing.rotation.x = Math.PI / 2;
+        const boom = this.part(
+          this.assets.geo('crane-boom-' + platform.w.toFixed(2), () => new THREE.CylinderGeometry(0.1, 0.1, platform.w + 0.4, 16)),
+          darkMetal, 0.1, 2.62, localZ,
+        );
+        boom.rotation.z = Math.PI / 2;
+        const brace = this.part(this.cylShape(0.05, 0.05, 1.45, 8), darkMetal, sideX - 0.45, 2.2, localZ);
+        brace.rotation.z = 0.83;
+        const counterweight = this.part(this.roundedGeo(0.55, 0.5, 0.6, 0.07), xmas ? green : red, sideX + 0.26, 2.3, localZ);
+        const pulley = this.part(this.torusShape(0.2, 0.065, 10, 22), gold, tipX, 2.48, localZ);
+        const pulleyHub = this.part(this.sphereShape(0.09, 10, 8), chrome, tipX, 2.48, localZ);
+        platform.group.add(foot, footTrim, post, postRing, boom, brace, counterweight, pulley, pulleyHub);
+
+        // Sheave block + chain links hanging from the swing pivot.
+        const chainMat = this.assets.metalMat(0x8d99ab, 0.35);
+        const chain = this.part(this.cylShape(0.04, 0.04, 1.0, 10), chainMat, 0, -0.5, 0);
+        const linkGeo = this.torusShape(0.065, 0.022, 6, 12);
+        for (let i = 0; i < 4; i++) {
+          const link = this.part(linkGeo, chainMat, 0, -0.15 - i * 0.23, 0);
+          link.rotation.y = (i % 2) * Math.PI / 2;
+          pivot.add(link);
+        }
+        const blockHead = this.part(this.roundedGeo(0.26, 0.2, 0.18, 0.05), xmas ? gold : yellow, 0, -1.05, 0);
+        pivot.add(chain, blockHead);
+        if (xmas) {
+          // Peppermint swirl ornament ball with gold cap and ribbon loops.
+          const ball = this.part(this.assets.geo('crane-orn', () => new THREE.SphereGeometry(0.54, 26, 20)), this.assets.redWhiteMat(), 0, -1.65, 0);
+          const capTop = this.part(this.cylShape(0.15, 0.17, 0.18, 16), gold, 0, -1.1, 0);
+          for (const s of [-1, 1]) {
+            const loop = this.part(this.torusShape(0.14, 0.045, 8, 16), gold, s * 0.14, -1.0, 0);
+            loop.rotation.z = s * 0.55;
+            loop.scale.set(1.2, 0.8, 1);
+            pivot.add(loop);
+          }
+          pivot.add(ball, capTop);
+          head = ball;
+        } else {
+          // Steel wrecking ball with gold cross-belts, lug ring and rivet studs.
+          const ball = this.part(this.assets.geo('crane-wreck', () => new THREE.SphereGeometry(0.52, 26, 20)), this.assets.metalMat(0x4b5563, 0.3), 0, -1.65, 0);
+          const beltA = this.part(this.torusShape(0.52, 0.05, 10, 28), yellow, 0, -1.65, 0);
+          beltA.rotation.y = Math.PI / 2;
+          const beltB = this.part(this.torusShape(0.52, 0.04, 10, 28), gold, 0, -1.65, 0);
+          beltB.rotation.x = Math.PI / 2;
+          const lug = this.part(this.torusShape(0.11, 0.045, 8, 16), chrome, 0, -1.1, 0);
+          pivot.add(ball, beltA, beltB, lug);
+          head = ball;
+        }
+        pivot.position.set(-platform.w / 4, 2.62, localZ);
+        platform.group.add(pivot);
+        this.obstacles.push({ kind, platform, pivot, head, speed: rand(1.1, 1.7), phase: rand(0, 6.28), range: 0.85, len: 0, localZ });
     } else if (kind === 'laser') {
       const laserMat = new THREE.MeshStandardMaterial({ color: 0xff3355, emissive: 0xff0033, emissiveIntensity: 2.4, roughness: 0.3 });
+      const laserGlowMat = this.assets.mat('laser-glow', () => new THREE.MeshBasicMaterial({ color: 0xff3355, transparent: true, opacity: 0.24, depthWrite: false }));
+      const podGeo = this.roundedGeo(0.28, 0.28, 0.3, 0.06);
       for (const s of [-1, 1]) {
         const px = s * (platform.w / 2 + 0.35);
         if (xmas) {
+          // Candy-cane laser pylons with gold clamp pods.
           const cane = this.assets.buildCandyCane(1.85);
           cane.position.set(px, 0, localZ);
           platform.group.add(cane);
         } else {
-          const foot = cyl(yellow, 0.4, 0.2, px, 0.1, localZ);
-          const post = cyl(darkMetal, 0.13, 1.7, px, 0.95, localZ);
-          platform.group.add(foot, post);
+          // Hazard-range pylons: plinth, dark column, hazard collars, cap and warning beacon.
+          const plinth = this.part(this.roundedGeo(0.9, 0.2, 0.9, 0.06), yellow, px, 0.1, localZ);
+          const plinthTop = this.part(this.roundedGeo(0.72, 0.12, 0.72, 0.04), darkMetal, px, 0.25, localZ);
+          const post = this.part(this.cylShape(0.1, 0.14, 1.7, 16), darkMetal, px, 1.1, localZ);
+          const cap = this.part(this.cylShape(0.16, 0.12, 0.14, 16), yellow, px, 1.99, localZ);
+          const beacon = this.part(this.sphereShape(0.085, 12, 10), redGlow, px, 2.1, localZ, false);
+          platform.group.add(plinth, plinthTop, post, cap, beacon);
+          for (const by of [0.4, 1.7]) {
+            const band = this.part(this.torusShape(0.14, 0.04, 8, 18), yellow, px, by, localZ);
+            band.rotation.x = Math.PI / 2;
+            platform.group.add(band);
+          }
         }
-        const emitter = cyl(laserMat, 0.12, 0.22, px - s * 0.1, 0.55, localZ, true);
-        const emitter2 = cyl(laserMat, 0.12, 0.22, px - s * 0.1, 1.25, localZ, true);
-        platform.group.add(emitter, emitter2);
+        for (const by of [0.55, 1.25]) {
+          const pod = this.part(podGeo, xmas ? gold : yellow, px, by, localZ);
+          const emitter = this.part(this.cylShape(0.12, 0.12, 0.2, 16), laserMat, px - s * 0.12, by, localZ);
+          emitter.rotation.z = Math.PI / 2;
+          const lensRing = this.part(this.torusShape(0.13, 0.04, 8, 18), redGlow, px - s * 0.23, by, localZ);
+          lensRing.rotation.y = Math.PI / 2;
+          platform.group.add(pod, emitter, lensRing);
+        }
       }
       for (const by of [0.55, 1.25]) {
-        const beam = cyl(laserMat, 0.045, platform.w + 0.5, 0, by, localZ, true);
-        beam.castShadow = false;
+        // Bright core + soft outer glow sheath spanning the runway.
+        const glowBeam = this.part(this.cylShape(0.14, 0.14, platform.w + 0.5, 14), laserGlowMat, 0, by, localZ, false);
+        glowBeam.rotation.z = Math.PI / 2;
+        glowBeam.renderOrder = 2;
+        pivot.add(glowBeam);
+        const beam = this.part(this.cylShape(0.045, 0.045, platform.w + 0.5, 12), laserMat, 0, by, localZ, false);
+        beam.rotation.z = Math.PI / 2;
         pivot.add(beam);
       }
       platform.group.add(pivot);
@@ -1293,15 +1463,22 @@ export class PlatformGenerator {
         pivot.add(trap);
         head = trap.children[0] ?? trap;
       } else {
-        const plate = this.box(this.assets.paintMat(0xd92b2b), 2.6, 0.14, 1.1, 0, 0.07, 0);
-        pivot.add(plate);
-        const spikeGeo2 = this.assets.geo('trap-spike', () => new THREE.ConeGeometry(0.16, 0.65, 12));
+        // Red steel plate with gold rim, front hazard strip, chrome spike collars and rounded spikes.
+        const plate = this.part(this.roundedGeo(2.6, 0.16, 1.1, 0.06), this.assets.paintMat(0xd92b2b, 0x4a0808, 0.12), 0, 0.08, 0);
+        const rim = this.part(this.roundedGeo(2.5, 0.08, 1.0, 0.03), gold, 0, 0.17, 0);
+        pivot.add(plate, rim);
+        // Segmented hazard-tape inlay along the front edge (crisp alternating blocks).
+        const segGeo = this.roundedGeo(0.24, 0.035, 0.15, 0.012);
+        for (let i = 0; i < 8; i++) {
+          pivot.add(this.part(segGeo, i % 2 ? darkMetal : yellow, -0.84 + i * 0.24, 0.215, 0.38, false));
+        }
         const spikeMat2 = this.assets.metalMat(0xe8eef6, 0.2);
         for (let i = 0; i < 5; i++) {
-          const spike = new THREE.Mesh(spikeGeo2, spikeMat2);
-          spike.position.set(-1.05 + i * 0.52, 0.42, 0);
-          spike.castShadow = true;
-          pivot.add(spike);
+          const sx = -1.05 + i * 0.52;
+          const h = i % 2 === 0 ? 0.66 : 0.5;
+          const collar = this.part(this.cylShape(0.21, 0.26, 0.1, 16), gold, sx, 0.22, -0.04);
+          const spike = this.part(this.assets.geo('trap-spike-' + h, () => new THREE.ConeGeometry(0.17, h, 14)), spikeMat2, sx, 0.27 + h / 2, -0.04);
+          pivot.add(collar, spike);
         }
         head = plate;
       }
@@ -1309,7 +1486,7 @@ export class PlatformGenerator {
       platform.group.add(pivot);
       this.obstacles.push({ kind, platform, pivot, head, speed: 0, phase: 0, range: 0, len: 0, localZ });
     } else {
-      // Direction barrier wall (classic: hazard chevrons; christmas: ice barrier).
+      // Direction barrier wall (classic: hazard chevron steel wall; christmas: ice barrier).
       const side = Math.random() < 0.5 ? -1 : 1;
       const bw = platform.w * 0.58;
       const wx = side * (platform.w / 2 - bw / 2);
@@ -1319,20 +1496,30 @@ export class PlatformGenerator {
         pivot.add(ice);
         head = ice;
       } else {
-        const wall = this.box(darkMetal, bw, 1.6, 0.4, wx, 0.8, localZ);
-        const panel = new THREE.Mesh(new THREE.PlaneGeometry(bw - 0.25, 1.0), this.assets.hazardChevronMat());
-        panel.position.set(wx, 0.95, localZ + 0.21);
-        const panelBack = panel.clone();
+        // Crafted hazard wall: beveled steel body, rounded chevron panels front/back, frame rails,
+        // corner posts and red/amber beacons.
+        const wallG = new THREE.Group();
+        wallG.position.set(wx, 0.8, localZ);
+        const wall = this.part(this.roundedGeo(bw, 1.6, 0.36, 0.07), darkMetal, 0, 0, 0);
+        const panelGeo = this.assets.geo('barrier-panel-' + bw.toFixed(2), () => new THREE.PlaneGeometry(bw - 0.28, 0.98));
+        const panel = this.part(panelGeo, this.assets.hazardChevronMat(), 0, 0.08, 0.185, false);
+        panel.receiveShadow = true;
+        const panelBack = this.part(panelGeo, this.assets.hazardChevronMat(), 0, 0.08, -0.185, false);
         panelBack.rotation.y = Math.PI;
-        panelBack.position.z = localZ - 0.21;
-        pivot.add(wall, panel, panelBack);
-        for (let i = 0; i < 3; i++) {
-          const lamp = new THREE.Mesh(this.sphereGeo, this.assets.paintMat(0xff3355, 0xff0033, 1.8));
-          lamp.scale.setScalar(0.11);
-          lamp.position.set(wx - bw / 2 + 0.35 + i * (bw - 0.7) / 2, 1.72, localZ);
-          pivot.add(lamp);
+        panelBack.receiveShadow = true;
+        const topRail = this.part(this.roundedGeo(bw + 0.08, 0.14, 0.46, 0.05), yellow, 0, 0.78, 0);
+        const botRail = this.part(this.roundedGeo(bw + 0.08, 0.14, 0.46, 0.05), yellow, 0, -0.76, 0);
+        wallG.add(wall, panel, panelBack, topRail, botRail);
+        for (const sx of [-1, 1]) {
+          const endPost = this.part(this.roundedGeo(0.16, 1.62, 0.46, 0.05), yellow, sx * (bw / 2 - 0.06), 0, 0);
+          const lamp = this.part(this.sphereShape(0.1, 12, 10), redGlow, sx * (bw / 2 - 0.33), 0.9, 0, false);
+          const lampBase = this.part(this.cylShape(0.1, 0.12, 0.07, 12), darkMetal, sx * (bw / 2 - 0.33), 0.82, 0);
+          wallG.add(endPost, lamp, lampBase);
         }
-        head = wall;
+        const midLamp = this.part(this.sphereShape(0.09, 12, 10), gold, 0, 0.92, 0, false);
+        wallG.add(midLamp);
+        pivot.add(wallG);
+        head = wallG;
       }
       platform.group.add(pivot);
       this.obstacles.push({ kind, platform, pivot, head, speed: 0, phase: 0, range: 0, len: bw, localZ });

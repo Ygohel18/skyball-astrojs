@@ -1300,20 +1300,35 @@ export class AssetFactory {
   /** Translucent faceted ice barrier block with beveled snow cap and frost pillars. */
   buildIceBarrier(w: number): THREE.Group {
     const g = new THREE.Group();
-    const iceMat = this.iceMat();
+    // Deeper cyan glass so the barrier keeps contrast against bright snow/sky.
+    const iceMat = this.mat('ice-barrier', () =>
+      new THREE.MeshPhysicalMaterial({
+        color: 0x86d2ff, roughness: 0.08, metalness: 0, transparent: true, opacity: 0.76,
+        clearcoat: 1, clearcoatRoughness: 0.06, envMapIntensity: 1.9, emissive: 0x2f9bff, emissiveIntensity: 0.34,
+      }),
+    ) as THREE.MeshPhysicalMaterial;
     const block = new THREE.Mesh(new RoundedBoxGeometry(w, 1.55, 0.42, 4, 0.12), iceMat);
     block.position.y = 0.78; block.castShadow = true; block.receiveShadow = true;
     // Frosted inner core so the barrier reads solid from distance.
     const core = new THREE.Mesh(
       new RoundedBoxGeometry(w * 0.78, 1.05, 0.2, 3, 0.08),
-      this.mat('ice-core', () => new THREE.MeshPhysicalMaterial({ color: 0xe8f8ff, roughness: 0.35, metalness: 0, transparent: true, opacity: 0.6, emissive: 0x6fc8ff, emissiveIntensity: 0.25 })),
+      this.mat('ice-core', () => new THREE.MeshPhysicalMaterial({ color: 0xd6f2ff, roughness: 0.32, metalness: 0, transparent: true, opacity: 0.7, emissive: 0x4fb8ff, emissiveIntensity: 0.36 })),
     );
     core.position.y = 0.72;
     const cap = new THREE.Mesh(new RoundedBoxGeometry(w * 1.05, 0.26, 0.56, 3, 0.11), this.snowMat());
     cap.position.y = 1.64; cap.castShadow = true;
-    const trim = new THREE.Mesh(new RoundedBoxGeometry(w * 1.02, 0.16, 0.48, 2, 0.06), this.paintMat(0xffffff, 0x8fd8ff, 0.35));
+    const trim = new THREE.Mesh(new RoundedBoxGeometry(w * 1.02, 0.16, 0.48, 2, 0.06), this.paintMat(0xffffff, 0x7fd0ff, 0.45));
     trim.position.y = 0.1;
     g.add(block, core, cap, trim);
+    // Glossy frost corner pillars framing the slab.
+    const pillarMat = this.paintMat(0x9fdcff, 0x3fa8ff, 0.45);
+    const pillar = new THREE.Mesh(this.geo('barrier-pillar', () => new RoundedBoxGeometry(0.26, 1.5, 0.52, 2, 0.08)), pillarMat);
+    pillar.castShadow = true;
+    for (const s of [-1, 1]) {
+      const p = pillar.clone();
+      p.position.set(s * (w / 2 - 0.08), 0.8, 0);
+      g.add(p);
+    }
     // Icicle drops along the top rim.
     const icicleGeo = this.geo('barrier-icicle', () => new THREE.ConeGeometry(0.07, 0.34, 8));
     const n = Math.max(2, Math.floor(w / 0.55));
@@ -1341,8 +1356,8 @@ export class AssetFactory {
     const rim = new THREE.Mesh(new RoundedBoxGeometry(width * 0.98, 0.07, 1.04, 2, 0.03), this.paintMat(0xffc928, 0x7a5600, 0.25));
     rim.position.y = 0.17;
     g.add(plate, rim);
-    const ice = this.paintMat(0xd2f1ff, 0x74c6ff, 0.45);
-    const iceDeep = this.paintMat(0x9fe0ff, 0x3fa6f5, 0.4);
+    const ice = this.paintMat(0xb2e4ff, 0x56b8ff, 0.4);
+    const iceDeep = this.paintMat(0x7ccbff, 0x2f96f0, 0.42);
     for (let i = 0; i < 5; i++) {
       const x = -width / 2 + 0.36 + i * ((width - 0.72) / 4);
       const spike = new THREE.Mesh(
