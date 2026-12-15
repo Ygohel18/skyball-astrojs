@@ -90,12 +90,12 @@ export interface BiomeDef {
 export const BIOME_LENGTH = 450;
 
 export const BIOMES: BiomeDef[] = [
-  { name: 'Sky Fields', tagline: 'Roll through sunny sky fields', top: 0xe2f7cf, trim: 0x63b8ff, fog: 0x9fd4ff, skyTop: 0x246bce, skyMid: 0x63b8ff, skyBot: 0xe8f6ff, sea: 0xdff2ff, sun: 0xfff2d8 },
-  { name: 'Golden Dunes', tagline: 'Blazing tracks of the desert', top: 0xffe3ae, trim: 0xe8960c, fog: 0xffd9a0, skyTop: 0x2f6fd0, skyMid: 0xffb45e, skyBot: 0xffe6bd, sea: 0xf7d9a8, sun: 0xffe6b3 },
-  { name: 'Frost Peaks', tagline: 'Icy slopes — mind the slides!', top: 0xffffff, trim: 0x7fd4ff, fog: 0xcfeaff, skyTop: 0x3d6fb8, skyMid: 0xa8d8ff, skyBot: 0xffffff, sea: 0xeef7ff, sun: 0xfff4e0 },
-  { name: 'Jungle Canopy', tagline: 'Wild twists through the canopy', top: 0xf2ffe8, trim: 0x2f9e4f, fog: 0xa8e6bf, skyTop: 0x1f7a8c, skyMid: 0x63c8a8, skyBot: 0xdcffe8, sea: 0xaee8c8, sun: 0xeaffd8 },
-  { name: 'Lava Ridge', tagline: 'Hot tracks over molten rock', top: 0x5a4a42, trim: 0xff7a3c, fog: 0x8c5a4a, skyTop: 0x2a2438, skyMid: 0x7a4a5a, skyBot: 0xffb37a, sea: 0x6b4a3a, sun: 0xffb37a },
-  { name: 'Neon Night', tagline: 'Glowing tracks under starlight', top: 0x232a4d, trim: 0x9d71ff, fog: 0x4a5aa8, skyTop: 0x101736, skyMid: 0x3a4a9d, skyBot: 0x6a5acd, sea: 0x2a3468, sun: 0xb8c8ff },
+  { name: 'Sky Fields', tagline: 'Roll through sunny sky fields', top: 0xdff5c8, trim: 0x2e8ef0, fog: 0x86c2f2, skyTop: 0x1758c0, skyMid: 0x4a9eea, skyBot: 0xcfe9ff, sea: 0x9ecdf0, sun: 0xfff0cf },
+  { name: 'Golden Dunes', tagline: 'Blazing tracks of the desert', top: 0xffe3ae, trim: 0xe8960c, fog: 0xf2c283, skyTop: 0x2560c2, skyMid: 0xf0a04c, skyBot: 0xffd9a0, sea: 0xe6bf8a, sun: 0xffe2a8 },
+  { name: 'Frost Peaks', tagline: 'Icy slopes — mind the slides!', top: 0xffffff, trim: 0x7fd4ff, fog: 0xb4d8f6, skyTop: 0x2d5fa8, skyMid: 0x86c2f5, skyBot: 0xe4f2ff, sea: 0xc6e2fa, sun: 0xfff2d6 },
+  { name: 'Jungle Canopy', tagline: 'Wild twists through the canopy', top: 0xf2ffe8, trim: 0x2f9e4f, fog: 0x86d6aa, skyTop: 0x12657a, skyMid: 0x45b096, skyBot: 0xc2f2d6, sea: 0x86d4ae, sun: 0xeaffd0 },
+  { name: 'Lava Ridge', tagline: 'Hot tracks over molten rock', top: 0x5a4a42, trim: 0xff7a3c, fog: 0x744642, skyTop: 0x1c1628, skyMid: 0x5c3346, skyBot: 0xff9458, sea: 0x52362c, sun: 0xffa868 },
+  { name: 'Neon Night', tagline: 'Glowing tracks under starlight', top: 0x232a4d, trim: 0x9d71ff, fog: 0x3d4c98, skyTop: 0x0b112c, skyMid: 0x2f3f92, skyBot: 0x5a4ac2, sea: 0x222c60, sun: 0xb8c8ff },
 ];
 
 export function biomeIndexAt(distance: number): number {

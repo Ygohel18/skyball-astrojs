@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
@@ -21,6 +22,17 @@ import { UIManager } from './UIManager';
 
 const START = new THREE.Vector3(0, 0.5, 6);
 const FALL_Y = -26;
+
+/** Deterministic PRNG for seeded sky/env textures. */
+function seededRng(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a |= 0; a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
 
 interface Decor { group: THREE.Group; baseX: number; drift: number; phase: number; baseY: number }
 
@@ -116,15 +128,15 @@ export class SkyBallGame {
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.15;
+    this.renderer.toneMappingExposure = 1.12;
     container.appendChild(this.renderer.domElement);
 
-    this.scene.background = new THREE.Color(0x63b8ff);
-    this.scene.fog = new THREE.Fog(0x9fd4ff, 70, 230);
+    this.scene.background = new THREE.Color(0x4a9eea);
+    this.scene.fog = new THREE.Fog(0x86c2f2, 82, 260);
 
     const pmrem = new THREE.PMREMGenerator(this.renderer);
     this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-    this.scene.environmentIntensity = 0.55;
+    this.scene.environmentIntensity = 0.72;
 
     this.camera = new THREE.PerspectiveCamera(58, 1, 0.1, 500);
     this.camera.position.set(0, 8, 12);
@@ -139,10 +151,10 @@ export class SkyBallGame {
       this.composer.addPass(new OutputPass());
     }
 
-    const hemi = new THREE.HemisphereLight(0xbfe3ff, 0xffe0b3, 1.0);
+    const hemi = new THREE.HemisphereLight(0xbfe3ff, 0xffd7a0, 0.85);
     this.hemi = hemi;
     this.scene.add(hemi);
-    this.sun = new THREE.DirectionalLight(0xfff2d8, 2.4);
+    this.sun = new THREE.DirectionalLight(0xfff0d0, 2.85);
     this.sun.castShadow = true;
     const shadowSize = isCoarse ? 1024 : 2048;
     this.sun.shadow.mapSize.set(shadowSize, shadowSize);
@@ -156,6 +168,7 @@ export class SkyBallGame {
     this.skyDome = this.buildSkyDome();
     this.scene.add(this.skyDome);
     this.sea = this.buildSea();
+    (this.sea.material as THREE.MeshStandardMaterial).color.setHex(0x9ecdf0);
     this.scene.add(this.sea);
     this.buildEnvironment();
     this.buildChristmasEnvironment();
@@ -176,18 +189,28 @@ export class SkyBallGame {
     // Display podium under the start position (menu / skin-shop preview only).
     this.podium = new THREE.Group();
     const podiumBase = new THREE.Mesh(
-      new THREE.CylinderGeometry(1.7, 1.9, 0.34, 36),
-      new THREE.MeshStandardMaterial({ color: 0xe8e2d4, roughness: 0.35, metalness: 0.25 }),
+      this.assets.geo('podium-base', () => new THREE.LatheGeometry([
+        new THREE.Vector2(0, 1.16), new THREE.Vector2(1.88, 1.16), new THREE.Vector2(1.92, 1.5),
+        new THREE.Vector2(1.86, 1.72), new THREE.Vector2(1.74, 1.82), new THREE.Vector2(1.62, 1.82),
+        new THREE.Vector2(1.58, 1.74), new THREE.Vector2(0, 1.74),
+      ], 48)),
+      this.assets.paintMat(0xefe8d8),
     );
-    podiumBase.position.y = 0.17;
+    podiumBase.position.y = -1.42;
     podiumBase.castShadow = true; podiumBase.receiveShadow = true;
+    const podiumTrim = new THREE.Mesh(
+      this.assets.geo('podium-trim', () => new THREE.TorusGeometry(1.77, 0.065, 12, 56)),
+      this.assets.paintMat(0xffc928, 0x6a4a00, 0.25),
+    );
+    podiumTrim.rotation.x = Math.PI / 2;
+    podiumTrim.position.y = 0.06;
     const podiumRim = new THREE.Mesh(
-      new THREE.TorusGeometry(1.62, 0.07, 12, 48),
-      new THREE.MeshStandardMaterial({ color: 0x9be9ff, emissive: 0x31dfff, emissiveIntensity: 1.2, roughness: 0.3 }),
+      this.assets.geo('podium-rim', () => new THREE.TorusGeometry(1.62, 0.07, 12, 56)),
+      new THREE.MeshStandardMaterial({ color: 0x9be9ff, emissive: 0x31dfff, emissiveIntensity: 1.4, roughness: 0.25 }),
     );
     podiumRim.rotation.x = Math.PI / 2;
-    podiumRim.position.y = 0.36;
-    this.podium.add(podiumBase, podiumRim);
+    podiumRim.position.y = 0.37;
+    this.podium.add(podiumBase, podiumTrim, podiumRim);
     this.podium.position.set(START.x, 0, START.z);
     this.scene.add(this.podium);
 
@@ -227,7 +250,18 @@ export class SkyBallGame {
       },
       vertexShader: 'varying vec3 vP; void main(){ vP = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
       fragmentShader: `varying vec3 vP; uniform vec3 top; uniform vec3 mid; uniform vec3 bot;
-        void main(){ float h = normalize(vP).y; vec3 c = h > 0.12 ? mix(mid, top, smoothstep(0.12, 0.75, h)) : mix(bot, mid, smoothstep(-0.25, 0.12, h)); gl_FragColor = vec4(c, 1.0); }`,
+        void main(){
+          vec3 d = normalize(vP);
+          float h = d.y;
+          vec3 c = h > 0.08 ? mix(mid, top, smoothstep(0.08, 0.66, h)) : mix(bot, mid, smoothstep(-0.24, 0.08, h));
+          // Warm horizon haze band.
+          float haze = exp(-abs(h - 0.015) * 13.0);
+          c = mix(c, bot, haze * 0.28);
+          // Subtle sun bloom high ahead-left so the sky reads directional, not flat.
+          float sun = max(dot(d, normalize(vec3(-0.36, 0.3, -0.88))), 0.0);
+          c += vec3(1.0, 0.88, 0.66) * pow(sun, 9.0) * 0.18;
+          gl_FragColor = vec4(c, 1.0);
+        }`,
     });
     this.skyUniforms = mat.uniforms as unknown as typeof this.skyUniforms;
     const mesh = new THREE.Mesh(new THREE.SphereGeometry(320, 20, 14), mat);
@@ -241,7 +275,7 @@ export class SkyBallGame {
       ctx.fillStyle = g;
       ctx.fillRect(0, 0, w, h);
     });
-    this.sunGlowMat = new THREE.SpriteMaterial({ map: sunTex, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false });
+    this.sunGlowMat = new THREE.SpriteMaterial({ map: sunTex, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false, fog: false });
     const sunGlow = new THREE.Sprite(this.sunGlowMat);
     sunGlow.scale.set(120, 120, 1);
     sunGlow.position.set(-85, 70, -210);
@@ -253,22 +287,39 @@ export class SkyBallGame {
 
   private buildSea(): THREE.Mesh {
     const seaTex = this.ballCanvasTexture((ctx, w, h) => {
-      ctx.fillStyle = '#cfeaff'; ctx.fillRect(0, 0, w, h);
-      for (let i = 0; i < 42; i++) {
-        const x = Math.random() * w, y = Math.random() * h, r = 12 + Math.random() * 34;
-        const g = ctx.createRadialGradient(x, y, 0, x, y, r);
-        g.addColorStop(0, 'rgba(255,255,255,0.85)');
-        g.addColorStop(1, 'rgba(255,255,255,0)');
-        ctx.fillStyle = g;
-        ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+      const rng = (() => { let a = 991; return () => { a = (a * 1664525 + 1013904223) >>> 0; return a / 4294967296; }; })();
+      const base = ctx.createLinearGradient(0, 0, 0, h);
+      base.addColorStop(0, '#9cc9ee'); base.addColorStop(0.5, '#c6e3fb'); base.addColorStop(1, '#a7d2f2');
+      ctx.fillStyle = base; ctx.fillRect(0, 0, w, h);
+      // Soft blue cloud shadows give the cloud-sea depth instead of a flat white wash.
+      for (let i = 0; i < 26; i++) {
+        const x = rng() * w, y = rng() * h, r = 24 + rng() * 46;
+        const g = ctx.createRadialGradient(x, y + 8, 4, x, y + 8, r);
+        g.addColorStop(0, 'rgba(104,154,204,0.34)');
+        g.addColorStop(1, 'rgba(104,154,204,0)');
+        ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y + 8, r, 0, Math.PI * 2); ctx.fill();
+      }
+      // Billowing sunlit cloud tops (clustered puffs, brighter on the upper edge).
+      for (let c = 0; c < 12; c++) {
+        const cx = rng() * w, cy = rng() * h;
+        for (let i = 0; i < 7; i++) {
+          const x = cx + (rng() - 0.5) * 90, y = cy + (rng() - 0.5) * 44;
+          const r = 16 + rng() * 30;
+          const g = ctx.createRadialGradient(x, y - r * 0.25, 1, x, y, r);
+          g.addColorStop(0, 'rgba(255,255,255,0.95)');
+          g.addColorStop(0.55, 'rgba(246,252,255,0.72)');
+          g.addColorStop(1, 'rgba(255,255,255,0)');
+          ctx.fillStyle = g;
+          ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+        }
       }
     });
     seaTex.wrapS = THREE.RepeatWrapping;
     seaTex.wrapT = THREE.RepeatWrapping;
-    seaTex.repeat.set(26, 26);
+    seaTex.repeat.set(14, 14);
     const sea = new THREE.Mesh(
-      new THREE.CircleGeometry(260, 40),
-      new THREE.MeshStandardMaterial({ map: seaTex, color: 0xdff2ff, roughness: 1, transparent: true, opacity: 0.95 }),
+      new THREE.CircleGeometry(260, 48),
+      new THREE.MeshStandardMaterial({ map: seaTex, color: 0xdff2ff, roughness: 1, transparent: true, opacity: 0.96 }),
     );
     sea.rotation.x = -Math.PI / 2;
     sea.position.y = -26;
@@ -305,7 +356,7 @@ export class SkyBallGame {
       this.scene.fog!.color.copy(s.fog);
       this.sun.color.copy(s.sunColor);
       this.sun.intensity = s.sunIntensity;
-      this.renderer.toneMappingExposure = 1.15 + s.night * 0.25;
+      this.renderer.toneMappingExposure = 1.12 + s.night * 0.25;
       if (this.hemi) {
         this.hemi.color.copy(s.hemiSky);
         this.hemi.groundColor.copy(s.hemiGround);
@@ -320,8 +371,8 @@ export class SkyBallGame {
       }
       this.scene.fog!.color.setHex(b.fog);
       this.sun.color.setHex(b.sun);
-      this.sun.intensity = 2.4;
-      this.renderer.toneMappingExposure = 1.15;
+      this.sun.intensity = 2.85;
+      this.renderer.toneMappingExposure = 1.12;
       if (this.hemi) {
         this.hemi.color.setHex(b.skyMid);
         this.hemi.groundColor.setHex(b.sea);
@@ -343,12 +394,12 @@ export class SkyBallGame {
     this.scene.fog!.color.lerp(s.fog, k);
     this.sun.color.lerp(s.sunColor, k);
     this.sun.intensity += (s.sunIntensity - this.sun.intensity) * k;
-    this.renderer.toneMappingExposure += ((1.15 + s.night * 0.25) - this.renderer.toneMappingExposure) * k;
+    this.renderer.toneMappingExposure += ((1.12 + s.night * 0.25) - this.renderer.toneMappingExposure) * k;
     if (this.hemi) {
       this.hemi.color.lerp(s.hemiSky, k);
       this.hemi.groundColor.lerp(s.hemiGround, k);
     }
-    (this.sea.material as THREE.MeshStandardMaterial).color.lerp(this.tmpColor.setHex(0xdff2ff), k);
+    (this.sea.material as THREE.MeshStandardMaterial).color.lerp(this.tmpColor.setHex(0xd2ebff), k);
     if (this.starsMat) this.starsMat.opacity = s.night * 0.95;
     if (this.moon) (this.moon.material as THREE.SpriteMaterial).opacity = s.night * 0.95;
     if (this.sunGlowMat) this.sunGlowMat.opacity = Math.max(0, 1 - s.night * 1.4);
@@ -441,41 +492,47 @@ export class SkyBallGame {
   }
 
   private buildEnvironment(): void {
-    const cloudMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, transparent: true, opacity: 0.97, emissive: 0xffffff, emissiveIntensity: 0.3 });
-    const cloudSpriteMat = new THREE.SpriteMaterial({ map: this.ballCanvasTexture((ctx, w, h) => {
-      ctx.clearRect(0, 0, w, h);
-      for (let i = 0; i < 26; i++) {
-        const x = w * 0.5 + (Math.random() - 0.5) * w * 0.62;
-        const y = h * 0.55 + (Math.random() - 0.5) * h * 0.3;
-        const r = 14 + Math.random() * 34;
-        const g = ctx.createRadialGradient(x, y, 0, x, y, r);
-        g.addColorStop(0, 'rgba(255,255,255,0.75)');
-        g.addColorStop(1, 'rgba(255,255,255,0)');
-        ctx.fillStyle = g;
-        ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+    // Sculpted cumulus clouds: shared blob geometry + soft two-tone lit material.
+    const cloudMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95, emissive: 0xdcefff, emissiveIntensity: 0.32 });
+    const cloudShadeMat = new THREE.MeshStandardMaterial({ color: 0xc9ddf5, roughness: 1, emissive: 0x9cc2e6, emissiveIntensity: 0.2 });
+    const cloudGeo = this.assets.geo('cloud-puff', () => {
+      const geo = new THREE.SphereGeometry(1, 18, 14);
+      const pos = geo.getAttribute('position');
+      for (let i = 0; i < pos.count; i++) {
+        const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+        const n = 1 + 0.1 * Math.sin(x * 3.2 + y * 2.1) * Math.cos(z * 3.6);
+        // Flatten the underside slightly so clouds sit like cumulus, not balloons.
+        const yy = y < 0 ? y * 0.62 : y * n;
+        pos.setXYZ(i, x * n, yy, z * n);
       }
-    }), transparent: true, opacity: 0.85, depthWrite: false });
-    const puffGeo = new THREE.SphereGeometry(1, 24, 18);
-    for (let i = 0; i < 34; i++) {
+      geo.computeVertexNormals();
+      return geo;
+    });
+    for (let i = 0; i < 28; i++) {
       const g = new THREE.Group();
-      const n = 7 + Math.floor(Math.random() * 5);
+      const n = 6 + Math.floor(Math.random() * 4);
+      const sc = randN(0.85, 1.45);
+      // Two overlapping rows: big sunlit crowns on top, softer shaded puffs underneath.
       for (let j = 0; j < n; j++) {
-        const puff = new THREE.Mesh(puffGeo, cloudMat);
-        puff.position.set(j * 1.35 - n * 0.68 + randN(-0.6, 0.6), randN(-0.5, 1.0), randN(-1.2, 1.2));
-        puff.scale.set(randN(1.5, 3.0), randN(1.15, 1.9), randN(1.4, 2.2));
+        const t = j / (n - 1);
+        const arch = Math.sin(t * Math.PI);
+        const puff = new THREE.Mesh(cloudGeo, cloudMat);
+        puff.position.set((t - 0.5) * n * 1.5 + randN(-0.4, 0.4), 0.3 + arch * randN(0.9, 1.6), randN(-1.0, 1.0));
+        puff.scale.set(randN(1.7, 2.9) * sc, randN(1.5, 2.2) * sc * (0.55 + arch * 0.6), randN(1.5, 2.2) * sc);
         g.add(puff);
       }
-      for (let s = 0; s < 2; s++) {
-        const spr = new THREE.Sprite(cloudSpriteMat);
-        spr.scale.set(randN(8, 13), randN(3.5, 5.5), 1);
-        spr.position.set(randN(-3, 3), randN(-0.5, 1), randN(-1, 1));
-        g.add(spr);
+      for (let j = 0; j < 4; j++) {
+        const shade = new THREE.Mesh(cloudGeo, cloudShadeMat);
+        shade.position.set(randN(-n * 0.75, n * 0.75), randN(-0.55, 0.05), randN(-1.0, 1.0));
+        shade.scale.set(randN(1.8, 2.8) * sc, randN(0.9, 1.3) * sc, randN(1.5, 2.1) * sc);
+        g.add(shade);
       }
       const sideSign = Math.random() < 0.5 ? -1 : 1;
-      const low = i % 2 === 0;
+      const low = i % 3 === 0;
       const x = sideSign * randN(low ? 12 : 26, low ? 80 : 95);
-      const y = low ? randN(-18, -7) : randN(4, 15);
+      const y = low ? randN(-19, -10) : randN(5, 16);
       g.position.set(x, y, randN(-240, 30));
+      g.scale.setScalar(low ? 1.25 : 1);
       this.scene.add(g);
       this.clouds.push({ group: g, baseX: x, drift: randN(0.5, 1.6), phase: randN(0, 6.28), baseY: y });
     }
@@ -527,14 +584,36 @@ export class SkyBallGame {
             ctx.stroke();
           }
         } else if (kind === 'mountain') {
+          // Layered alpine rock: snow-dusted crown, blue slate flanks, warm lit ridges.
           const g = ctx.createLinearGradient(0, 0, 0, h);
-          g.addColorStop(0, '#f4faff'); g.addColorStop(0.35, '#c3d9ef'); g.addColorStop(0.7, '#8fb0d4'); g.addColorStop(1, '#6d87ad');
+          g.addColorStop(0, '#ffffff'); g.addColorStop(0.22, '#e8f3ff'); g.addColorStop(0.42, '#9fb9d8');
+          g.addColorStop(0.68, '#6d88ae'); g.addColorStop(1, '#4a6288');
           ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
-          for (let i = 0; i < 120; i++) {
-            ctx.strokeStyle = `rgba(70,95,130,${0.12 + Math.random() * 0.22})`;
-            ctx.lineWidth = 1 + Math.random() * 3;
-            const x = Math.random() * w;
-            ctx.beginPath(); ctx.moveTo(x, Math.random() * h * 0.4); ctx.lineTo(x + (Math.random() - 0.5) * 8, h); ctx.stroke();
+          const rng = seededRng(131);
+          // Angular rock faces (lighter sunlit side / darker shadow side).
+          for (let i = 0; i < 46; i++) {
+            const x = rng() * w, y = h * 0.28 + rng() * h * 0.7;
+            const ww = 10 + rng() * 34, hh = 18 + rng() * 60;
+            ctx.fillStyle = rng() < 0.5 ? `rgba(226,240,255,${0.1 + rng() * 0.16})` : `rgba(34,52,84,${0.1 + rng() * 0.2})`;
+            ctx.beginPath();
+            ctx.moveTo(x, y); ctx.lineTo(x + ww, y + hh * 0.35); ctx.lineTo(x + ww * 0.4, y + hh); ctx.closePath();
+            ctx.fill();
+          }
+          for (let i = 0; i < 70; i++) {
+            const x = rng() * w;
+            ctx.strokeStyle = rng() < 0.35 ? `rgba(255,255,255,${0.2 + rng() * 0.3})` : `rgba(34,52,84,${0.16 + rng() * 0.24})`;
+            ctx.lineWidth = 1 + rng() * 2.5;
+            ctx.beginPath();
+            ctx.moveTo(x, h * (0.12 + rng() * 0.24));
+            ctx.lineTo(x + (rng() - 0.5) * 22, h * (0.5 + rng() * 0.5));
+            ctx.stroke();
+          }
+          // Snow streaks hugging the upper gullies.
+          for (let i = 0; i < 24; i++) {
+            const x = rng() * w, y = h * (0.18 + rng() * 0.28);
+            ctx.strokeStyle = 'rgba(255,255,255,0.7)';
+            ctx.lineWidth = 2 + rng() * 4;
+            ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + (rng() - 0.5) * 16, y + 16 + rng() * 34); ctx.stroke();
           }
         } else if (kind === 'cloud') {
           ctx.clearRect(0, 0, w, h);
@@ -617,29 +696,43 @@ export class SkyBallGame {
       this.islands.push({ group: g, baseX: x, drift: 0, phase: randN(0, 6.28), baseY: y });
     }
 
-    // Rocky snow-capped mountains: vertex-displaced cones (no smooth pyramids).
-    const snowMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9 });
-    const displaceCone = (geo: THREE.ConeGeometry, seed: number) => {
+    // Rocky snow-capped mountains: displaced cones with jagged alpine ridges + foothills.
+    const snowMat = new THREE.MeshStandardMaterial({ color: 0xf6fbff, roughness: 0.85 });
+    const rockMatMtn = new THREE.MeshStandardMaterial({ map: envTex('mountain'), roughness: 0.95 });
+    const rockMatFar = new THREE.MeshStandardMaterial({ map: envTex('mountain'), color: 0xc7d8ee, roughness: 0.95 });
+    const displaceCone = (geo: THREE.ConeGeometry, seed: number, amp = 1) => {
       const pos = geo.getAttribute('position');
       for (let vi = 0; vi < pos.count; vi++) {
         const x = pos.getX(vi), y = pos.getY(vi), z = pos.getZ(vi);
         const ang = Math.atan2(z, x);
-        const f = 1 + 0.2 * Math.sin(ang * 3 + y * 0.32 + seed) + 0.12 * Math.sin(ang * 7 - y * 0.45 + seed * 2) + 0.06 * Math.sin(ang * 13 + seed);
+        const f = 1 + (0.2 * Math.sin(ang * 3 + y * 0.32 + seed) + 0.12 * Math.sin(ang * 7 - y * 0.45 + seed * 2) + 0.06 * Math.sin(ang * 13 + seed)) * amp;
         pos.setX(vi, x * f);
         pos.setZ(vi, z * f);
+        // Slightly sharpen the summit so peaks look chiselled, not rounded cones.
+        const hy = (y + geo.parameters.height / 2) / geo.parameters.height;
+        pos.setY(vi, y + Math.pow(hy, 3) * amp * geo.parameters.height * 0.06);
       }
       geo.computeVertexNormals();
       return geo;
     };
     for (let i = 0; i < 7; i++) {
       const g = new THREE.Group();
-      const h = randN(26, 44);
+      const h = randN(28, 46);
       const r = randN(13, 22);
-      const peak = new THREE.Mesh(displaceCone(new THREE.ConeGeometry(r, h, 40, 7), i * 1.7), new THREE.MeshStandardMaterial({ map: envTex('mountain'), roughness: 1 }));
+      const peakGeo = displaceCone(new THREE.ConeGeometry(r, h, 44, 8), i * 1.7);
+      const peak = new THREE.Mesh(peakGeo, i % 2 ? rockMatMtn : rockMatFar);
       peak.position.y = h / 2;
-      const snow = new THREE.Mesh(displaceCone(new THREE.ConeGeometry(r * 0.42, h * 0.32, 40, 3), i * 1.7 + 0.5), snowMat);
-      snow.position.y = h - h * 0.16;
-      g.add(peak, snow);
+      // Jagged snow crown wrapping the upper third.
+      const snowGeo = displaceCone(new THREE.ConeGeometry(r * 0.47, h * 0.36, 44, 4), i * 1.7 + 0.5, 1.15);
+      const snow = new THREE.Mesh(snowGeo, snowMat);
+      snow.position.y = h - h * 0.18;
+      // Shoulder ridge gives each mountain a less symmetric silhouette.
+      const shH = h * randN(0.42, 0.58), shR = r * randN(0.55, 0.72);
+      const shoulder = new THREE.Mesh(displaceCone(new THREE.ConeGeometry(shR, shH, 36, 5), i * 2.3 + 4), rockMatMtn);
+      shoulder.position.set(randN(-r * 0.7, r * 0.7), shH / 2, randN(-r * 0.5, r * 0.5));
+      const shoulderSnow = new THREE.Mesh(displaceCone(new THREE.ConeGeometry(shR * 0.42, shH * 0.32, 32, 3), i * 2.3 + 4.4), snowMat);
+      shoulderSnow.position.set(shoulder.position.x, shH - shH * 0.14, shoulder.position.z);
+      g.add(peak, snow, shoulder, shoulderSnow);
       const side = i % 2 === 0 ? -1 : 1;
       const x = side * randN(75, 125);
       g.position.set(x, -24, randN(-260, 20));
@@ -647,28 +740,51 @@ export class SkyBallGame {
       this.mountains.push({ group: g, baseX: x, drift: 0, phase: 0, baseY: -24 });
     }
 
-    // Hot-air balloons with striped envelopes.
-    const balloonPalettes: Array<[string, string]> = [['#e8402e', '#ffffff'], ['#ff9500', '#fff3d6'], ['#14b8a6', '#ffffff'], ['#f472b6', '#ffffff'], ['#1685f9', '#ffd84d']];
+    // Hot-air balloons: panelled envelopes with gold trim, burner glow and woven baskets.
+    const balloonPalettes: Array<[string, string]> = [['#e8402e', '#fff8ef'], ['#ff9500', '#fff3d6'], ['#14b8a6', '#ffffff'], ['#f472b6', '#ffffff'], ['#1685f9', '#ffd84d']];
+    const goldMat = new THREE.MeshStandardMaterial({ color: 0xffc928, roughness: 0.35, metalness: 0.4 });
     balloonPalettes.forEach(([c1, c2], bi) => {
       const tex = this.ballCanvasTexture((ctx, w, h) => {
-        for (let x = 0; x < w; x += 64) {
-          ctx.fillStyle = c1; ctx.fillRect(x, 0, 32, h);
-          ctx.fillStyle = c2; ctx.fillRect(x + 32, 0, 32, h);
+        const panels = 8, pw = w / panels;
+        for (let p = 0; p < panels; p++) {
+          ctx.fillStyle = p % 2 ? c2 : c1;
+          ctx.fillRect(p * pw, 0, pw + 1, h);
+          // Curved seam shading makes each gore read as a stitched fabric panel.
+          const g = ctx.createLinearGradient(p * pw, 0, (p + 1) * pw, 0);
+          g.addColorStop(0, 'rgba(0,0,0,0.16)');
+          g.addColorStop(0.45, 'rgba(255,255,255,0.22)');
+          g.addColorStop(0.55, 'rgba(255,255,255,0.14)');
+          g.addColorStop(1, 'rgba(0,0,0,0.18)');
+          ctx.fillStyle = g; ctx.fillRect(p * pw, 0, pw, h);
         }
+        // Gold crown + skirt bands.
+        ctx.fillStyle = 'rgba(255,201,40,0.92)';
+        ctx.fillRect(0, h * 0.16, w, h * 0.035);
+        ctx.fillRect(0, h * 0.82, w, h * 0.035);
+        const shade = ctx.createLinearGradient(0, 0, 0, h);
+        shade.addColorStop(0, 'rgba(255,255,255,0.25)');
+        shade.addColorStop(0.5, 'rgba(255,255,255,0)');
+        shade.addColorStop(1, 'rgba(0,0,0,0.28)');
+        ctx.fillStyle = shade; ctx.fillRect(0, 0, w, h);
       });
       const g = new THREE.Group();
       const r = randN(1.7, 2.7);
-      const env = new THREE.Mesh(new THREE.SphereGeometry(r, 24, 18), new THREE.MeshStandardMaterial({ map: tex, roughness: 0.5 }));
-      env.scale.y = 1.18;
-      const band = new THREE.Mesh(new THREE.TorusGeometry(r * 0.42, r * 0.07, 8, 20), new THREE.MeshStandardMaterial({ color: new THREE.Color(c1), roughness: 0.6 }));
+      const env = new THREE.Mesh(new THREE.SphereGeometry(r, 28, 20), new THREE.MeshStandardMaterial({ map: tex, roughness: 0.5 }));
+      env.scale.y = 1.16;
+      env.castShadow = true;
+      const band = new THREE.Mesh(new THREE.TorusGeometry(r * 0.4, r * 0.065, 10, 24), goldMat);
       band.rotation.x = Math.PI / 2;
-      band.position.y = -r * 1.02;
-      const basket = new THREE.Mesh(new THREE.BoxGeometry(r * 0.42, r * 0.34, r * 0.42), trunkMat);
-      basket.position.y = -r * 1.45;
-      g.add(env, band, basket);
+      band.position.y = -r * 1.0;
+      const basket = new THREE.Mesh(new RoundedBoxGeometry(r * 0.42, r * 0.34, r * 0.42, 2, r * 0.07), trunkMat);
+      basket.position.y = -r * 1.46;
+      const basketRim = new THREE.Mesh(new RoundedBoxGeometry(r * 0.48, r * 0.08, r * 0.48, 2, r * 0.03), goldMat);
+      basketRim.position.y = -r * 1.3;
+      const burner = new THREE.Mesh(new THREE.SphereGeometry(r * 0.1, 10, 8), new THREE.MeshStandardMaterial({ color: 0xfff0b0, emissive: 0xffb02e, emissiveIntensity: 2.0, roughness: 0.4 }));
+      burner.position.y = -r * 1.12;
+      g.add(env, band, basket, basketRim, burner);
       for (const [rx, rz] of [[-0.3, -0.3], [0.3, -0.3], [-0.3, 0.3], [0.3, 0.3]] as const) {
-        const rope = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, r * 0.55, 6), trunkMat);
-        rope.position.set(rx * r * 0.4, -r * 1.18, rz * r * 0.4);
+        const rope = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.026, r * 0.5, 6), trunkMat);
+        rope.position.set(rx * r * 0.42, -r * 1.14, rz * r * 0.42);
         g.add(rope);
       }
       const side = bi % 2 === 0 ? -1 : 1;
@@ -679,22 +795,63 @@ export class SkyBallGame {
       this.balloons.push({ group: g, baseX: x, drift: randN(0.4, 1.1) * side, phase: randN(0, 6.28), baseY: y });
     });
 
-    // One friendly blimp crossing the sky.
+    // One friendly sky-balloon blimp with livery, fins, gondola and spinning prop.
     {
       const g = new THREE.Group();
-      const body = new THREE.Mesh(new THREE.SphereGeometry(1, 24, 18), new THREE.MeshStandardMaterial({ color: 0xd8ecff, roughness: 0.45 }));
-      body.scale.set(3.4, 1, 1);
-      const stripeBand = new THREE.Mesh(new THREE.TorusGeometry(1.02, 0.1, 8, 24), new THREE.MeshStandardMaterial({ color: 0x1685f9, roughness: 0.5 }));
-      stripeBand.rotation.y = Math.PI / 2;
-      stripeBand.position.x = 1.2;
-      const finV = new THREE.Mesh(new THREE.BoxGeometry(0.9, 1.1, 0.08), new THREE.MeshStandardMaterial({ color: 0x1685f9, roughness: 0.5 }));
-      finV.position.set(-3.2, 0.35, 0);
-      const finH = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.08, 1.1), finV.material);
+      const bodyTex = this.ballCanvasTexture((ctx, w, h) => {
+        const base = ctx.createLinearGradient(0, 0, 0, h);
+        base.addColorStop(0, '#f8fcff'); base.addColorStop(0.5, '#ffffff'); base.addColorStop(1, '#cfe2f5');
+        ctx.fillStyle = base; ctx.fillRect(0, 0, w, h);
+        // Blue racing stripe around the equator + thin gold companion.
+        ctx.fillStyle = '#1685f9'; ctx.fillRect(0, h * 0.36, w, h * 0.14);
+        ctx.fillStyle = '#ffc928'; ctx.fillRect(0, h * 0.52, w, h * 0.04);
+        ctx.fillStyle = '#1685f9'; ctx.fillRect(0, h * 0.74, w, h * 0.06);
+        // Rivet dots along the stripe.
+        ctx.fillStyle = 'rgba(255,255,255,0.55)';
+        for (let x = 8; x < w; x += 32) { ctx.beginPath(); ctx.arc(x, h * 0.43, 2, 0, Math.PI * 2); ctx.fill(); }
+        // Livery roundel on both flanks.
+        for (const cx of [w * 0.5, w * 0.25]) {
+          ctx.fillStyle = '#ffffff'; ctx.beginPath(); ctx.arc(cx, h * 0.2, 20, 0, Math.PI * 2); ctx.fill();
+          ctx.fillStyle = '#1685f9'; ctx.beginPath(); ctx.arc(cx, h * 0.2, 14, 0, Math.PI * 2); ctx.fill();
+          ctx.fillStyle = '#ffc928'; ctx.beginPath(); ctx.arc(cx, h * 0.2, 5, 0, Math.PI * 2); ctx.fill();
+        }
+      });
+      const bodyGeo = this.assets.geo('blimp-body', () => {
+        const geo = new THREE.SphereGeometry(1, 32, 22);
+        const pos = geo.getAttribute('position');
+        for (let i = 0; i < pos.count; i++) {
+          const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+          // Taper the tail into a classic airship teardrop.
+          const taper = x < 0 ? 1 - Math.pow(-x, 1.6) * 0.45 : 1;
+          pos.setXYZ(i, x, y * taper, z * taper);
+        }
+        geo.computeVertexNormals();
+        return geo;
+      });
+      const body = new THREE.Mesh(bodyGeo, new THREE.MeshStandardMaterial({ map: bodyTex, roughness: 0.42 }));
+      body.scale.set(3.5, 1.02, 1.02);
+      body.castShadow = true;
+      const finMat = new THREE.MeshStandardMaterial({ color: 0x1479e8, roughness: 0.5 });
+      const finGold = goldMat;
+      const finV = new THREE.Mesh(new THREE.BoxGeometry(1.15, 1.15, 0.09), finMat);
+      finV.position.set(-3.15, 0.5, 0); finV.rotation.z = 0.28;
+      const finH = new THREE.Mesh(new THREE.BoxGeometry(1.05, 0.09, 1.25), finMat);
       finH.position.set(-3.2, 0, 0);
-      const gondola = new THREE.Mesh(new THREE.SphereGeometry(0.5, 14, 10), new THREE.MeshStandardMaterial({ color: 0x8a6238, roughness: 0.7 }));
-      gondola.scale.set(1.8, 0.55, 0.7);
-      gondola.position.set(0.4, -1.15, 0);
-      g.add(body, stripeBand, finV, finH, gondola);
+      const finTip = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.5, 0.11), finGold);
+      finTip.position.set(-3.68, 0.66, 0); finTip.rotation.z = 0.28;
+      // Gondola with lit window strip.
+      const gondola = new THREE.Mesh(new RoundedBoxGeometry(1.9, 0.62, 0.86, 3, 0.2), new THREE.MeshStandardMaterial({ color: 0x1b4f91, roughness: 0.42, metalness: 0.2 }));
+      gondola.position.set(0.35, -1.16, 0); gondola.castShadow = true;
+      const windowStrip = new THREE.Mesh(new THREE.BoxGeometry(1.42, 0.16, 0.9), new THREE.MeshStandardMaterial({ color: 0xffe9a8, emissive: 0xffc24d, emissiveIntensity: 1.1, roughness: 0.3 }));
+      windowStrip.position.set(0.35, -1.06, 0);
+      const strutGeo = this.assets.geo('blimp-strut', () => new THREE.CylinderGeometry(0.03, 0.03, 0.5, 6));
+      for (const sx of [-0.55, 1.25]) {
+        const strut = new THREE.Mesh(strutGeo, finMat);
+        strut.position.set(sx, -0.86, 0.28); strut.rotation.x = 0.35;
+        const strut2 = strut.clone(); strut2.position.z = -0.28; strut2.rotation.x = -0.35;
+        g.add(strut, strut2);
+      }
+      g.add(body, finV, finH, finTip, gondola, windowStrip);
       g.position.set(-40, 17, -130);
       this.blimp = g;
       this.scene.add(g);

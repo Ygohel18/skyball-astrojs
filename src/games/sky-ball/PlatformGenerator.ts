@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { AssetFactory } from './AssetFactory';
 import { biomeIndexAt, type CollectibleKind, type PlatformKind } from './types';
 
@@ -88,34 +89,81 @@ function canvasTexture(w: number, h: number, draw: (ctx: CanvasRenderingContext2
   return tex;
 }
 
+function seededRng(seed: number): () => number {
+  // local deterministic PRNG shared by track & prop textures (mirrors AssetFactory).
+  let a = seed >>> 0;
+  return () => {
+    a |= 0; a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/** Classic runway top: warm ivory stone tiles, bevelled seams, gold/coral inlays, subtle wear. */
 function trackTopTexture(): THREE.CanvasTexture {
   const tex = canvasTexture(256, 256, (ctx) => {
+    const rng = seededRng(41);
     const base = ctx.createLinearGradient(0, 0, 256, 0);
-    base.addColorStop(0, '#f3e7cf');
-    base.addColorStop(0.18, '#faf3e3');
+    base.addColorStop(0, '#d8cdb8');
+    base.addColorStop(0.12, '#f3ead8');
     base.addColorStop(0.5, '#fffaf0');
-    base.addColorStop(0.82, '#faf3e3');
-    base.addColorStop(1, '#f3e7cf');
+    base.addColorStop(0.88, '#f3ead8');
+    base.addColorStop(1, '#d8cdb8');
     ctx.fillStyle = base;
     ctx.fillRect(0, 0, 256, 256);
-    for (let i = 0; i < 700; i++) {
-      ctx.fillStyle = `rgba(160,145,110,${Math.random() * 0.05})`;
-      ctx.fillRect(Math.random() * 256, Math.random() * 256, 2, 2);
+
+    // Tiled stone slabs (2 columns x 4 rows) with rounded bevel highlights.
+    const cw = 256 / 3, rh = 256 / 4;
+    for (let r = 0; r < 4; r++) {
+      for (let c = 0; c < 3; c++) {
+        const off = (r % 2) * (cw / 2);
+        const x = c * cw + off - cw / 2;
+        const v = 240 + Math.floor(rng() * 14);
+        ctx.fillStyle = `rgba(${v},${v - 6},${v - 20},0.75)`;
+        ctx.beginPath();
+        ctx.roundRect(x + 2, r * rh + 2, cw - 4, rh - 4, 5);
+        ctx.fill();
+        ctx.fillStyle = 'rgba(255,255,255,0.55)';
+        ctx.fillRect(x + 5, r * rh + 3, cw - 12, 1.6);
+        ctx.fillStyle = 'rgba(112,94,66,0.42)';
+        ctx.fillRect(x + 5, r * rh + rh - 6, cw - 10, 2.6);
+      }
+      // Crisp grout line between tile rows.
+      ctx.fillStyle = 'rgba(118,100,72,0.34)';
+      ctx.fillRect(0, r * rh - 1, 256, 2.4);
     }
-    // Soft bevel shading toward both edges.
-    const edgeL = ctx.createLinearGradient(0, 0, 34, 0);
-    edgeL.addColorStop(0, 'rgba(90,110,140,0.22)'); edgeL.addColorStop(1, 'rgba(90,110,140,0)');
-    ctx.fillStyle = edgeL; ctx.fillRect(0, 0, 34, 256);
-    const edgeR = ctx.createLinearGradient(256, 0, 222, 0);
-    edgeR.addColorStop(0, 'rgba(90,110,140,0.22)'); edgeR.addColorStop(1, 'rgba(90,110,140,0)');
-    ctx.fillStyle = edgeR; ctx.fillRect(222, 0, 34, 256);
-    // Tile seams across the track.
-    ctx.fillStyle = 'rgba(140,125,95,0.38)';
-    ctx.fillRect(0, 0, 256, 4);
-    ctx.fillStyle = 'rgba(140,125,95,0.14)';
-    ctx.fillRect(0, 128, 256, 2);
-    ctx.fillRect(85, 0, 2, 256);
-    ctx.fillRect(170, 0, 2, 256);
+    // Fine speckle + faint wear scuffs.
+    for (let i = 0; i < 900; i++) {
+      ctx.fillStyle = rng() < 0.5 ? `rgba(150,132,100,${rng() * 0.08})` : `rgba(255,255,255,${rng() * 0.12})`;
+      ctx.fillRect(rng() * 256, rng() * 256, 1 + rng() * 2, 1 + rng() * 2);
+    }
+    // Gold + coral pinstripe inlays just inside each edge.
+    ctx.fillStyle = '#f0b429';
+    ctx.fillRect(18, 0, 5, 256);
+    ctx.fillRect(233, 0, 5, 256);
+    ctx.fillStyle = 'rgba(255,255,255,0.55)';
+    ctx.fillRect(19.5, 0, 1.4, 256);
+    ctx.fillRect(234.5, 0, 1.4, 256);
+    ctx.fillStyle = '#f06a4d';
+    ctx.fillRect(28, 0, 2.5, 256);
+    ctx.fillRect(225.5, 0, 2.5, 256);
+
+    // Soft edge bevel shading toward both rails.
+    const edgeL = ctx.createLinearGradient(0, 0, 40, 0);
+    edgeL.addColorStop(0, 'rgba(70,88,120,0.34)'); edgeL.addColorStop(1, 'rgba(70,88,120,0)');
+    ctx.fillStyle = edgeL; ctx.fillRect(0, 0, 40, 256);
+    const edgeR = ctx.createLinearGradient(256, 0, 216, 0);
+    edgeR.addColorStop(0, 'rgba(70,88,120,0.34)'); edgeR.addColorStop(1, 'rgba(70,88,120,0)');
+    ctx.fillStyle = edgeR; ctx.fillRect(216, 0, 40, 256);
+
+    // Center dashed guide marks (subtle, blue-grey).
+    for (let y = 14; y < 256; y += 44) {
+      ctx.fillStyle = 'rgba(110,132,160,0.24)';
+      ctx.beginPath();
+      ctx.roundRect(124, y, 8, 22, 4);
+      ctx.fill();
+    }
   });
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
@@ -152,35 +200,69 @@ function holeTexture(): THREE.CanvasTexture {
   return tex;
 }
 
+/** Christmas runway top: packed snow tiles, frosty bevels, red/green inlay stripes, snowflake stamps. */
 function christmasTrackTexture(): THREE.CanvasTexture {
   const tex = canvasTexture(256, 256, (ctx, w, h) => {
+    const rng = seededRng(73);
     const base = ctx.createLinearGradient(0, 0, 256, 0);
-    base.addColorStop(0, '#dceefc');
-    base.addColorStop(0.18, '#f2f9ff');
+    base.addColorStop(0, '#bcd9f2');
+    base.addColorStop(0.12, '#e6f3ff');
     base.addColorStop(0.5, '#ffffff');
-    base.addColorStop(0.82, '#f2f9ff');
-    base.addColorStop(1, '#dceefc');
+    base.addColorStop(0.88, '#e6f3ff');
+    base.addColorStop(1, '#bcd9f2');
     ctx.fillStyle = base;
     ctx.fillRect(0, 0, w, h);
-    for (let i = 0; i < 500; i++) {
-      ctx.fillStyle = `rgba(150,195,235,${Math.random() * 0.08})`;
-      ctx.fillRect(Math.random() * w, Math.random() * h, 2, 2);
+
+    // Packed snow blocks with soft blue grout.
+    const cw = 256 / 3, rh = 256 / 4;
+    for (let r = 0; r < 4; r++) {
+      for (let c = 0; c < 3; c++) {
+        const off = (r % 2) * (cw / 2);
+        const x = c * cw + off - cw / 2;
+        const v = 244 + Math.floor(rng() * 11);
+        ctx.fillStyle = `rgba(${v - 10},${v - 4},${v},0.7)`;
+        ctx.beginPath();
+        ctx.roundRect(x + 2, r * rh + 2, cw - 4, rh - 4, 6);
+        ctx.fill();
+        ctx.fillStyle = 'rgba(255,255,255,0.85)';
+        ctx.fillRect(x + 5, r * rh + 3, cw - 12, 2);
+        ctx.fillStyle = 'rgba(120,170,220,0.34)';
+        ctx.fillRect(x + 5, r * rh + rh - 6, cw - 10, 2.2);
+      }
     }
-    // Snowflake markings
-    ctx.strokeStyle = 'rgba(90,170,235,0.5)';
-    ctx.lineWidth = 2;
-    for (const [fx, fy] of [[128, 64], [64, 178], [192, 178]] as const) {
+    for (let i = 0; i < 700; i++) {
+      ctx.fillStyle = rng() < 0.35 ? `rgba(140,195,245,${rng() * 0.16})` : `rgba(255,255,255,${0.3 + rng() * 0.5})`;
+      ctx.fillRect(rng() * w, rng() * h, 1 + rng() * 2, 1 + rng() * 2);
+    }
+    // Festive inlay stripes inside the edges.
+    ctx.fillStyle = '#d9232e';
+    ctx.fillRect(18, 0, 5, h);
+    ctx.fillRect(233, 0, 5, h);
+    ctx.fillStyle = '#1e9e4f';
+    ctx.fillRect(28, 0, 2.5, h);
+    ctx.fillRect(225.5, 0, 2.5, h);
+    // Snowflake stamps.
+    ctx.strokeStyle = 'rgba(92,168,232,0.62)';
+    ctx.lineWidth = 2.4;
+    ctx.lineCap = 'round';
+    for (const [fx, fy] of [[128, 58], [62, 170], [194, 170]] as const) {
       for (let a = 0; a < 6; a++) {
         const ang = (a / 6) * Math.PI * 2;
+        const ex = fx + Math.cos(ang) * 19, ey = fy + Math.sin(ang) * 19;
+        ctx.beginPath(); ctx.moveTo(fx, fy); ctx.lineTo(ex, ey); ctx.stroke();
         ctx.beginPath();
-        ctx.moveTo(fx, fy);
-        ctx.lineTo(fx + Math.cos(ang) * 17, fy + Math.sin(ang) * 17);
+        ctx.moveTo(fx + Math.cos(ang) * 11, fy + Math.sin(ang) * 11);
+        ctx.lineTo(fx + Math.cos(ang + 0.7) * 17, fy + Math.sin(ang + 0.7) * 17);
         ctx.stroke();
       }
     }
-    ctx.fillStyle = 'rgba(120,165,210,0.4)';
-    ctx.fillRect(0, 0, 256, 3);
-    ctx.fillRect(0, 128, 256, 2);
+    // Cool edge shading under the snowy rails.
+    const edgeL = ctx.createLinearGradient(0, 0, 40, 0);
+    edgeL.addColorStop(0, 'rgba(56,94,146,0.36)'); edgeL.addColorStop(1, 'rgba(56,94,146,0)');
+    ctx.fillStyle = edgeL; ctx.fillRect(0, 0, 40, h);
+    const edgeR = ctx.createLinearGradient(256, 0, 216, 0);
+    edgeR.addColorStop(0, 'rgba(56,94,146,0.36)'); edgeR.addColorStop(1, 'rgba(56,94,146,0)');
+    ctx.fillStyle = edgeR; ctx.fillRect(216, 0, 40, h);
   });
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
@@ -219,14 +301,37 @@ function christmasChevronTexture(): THREE.CanvasTexture {
   });
 }
 
+/** Runway flank: cream machinery panels, blue belt line, rivets and a darker lower chassis. */
 function trackSideTexture(): THREE.CanvasTexture {
   const tex = canvasTexture(256, 128, (ctx, w, h) => {
-    ctx.fillStyle = '#cfe0f2'; ctx.fillRect(0, 0, w, h * 0.2);
-    ctx.fillStyle = '#1685f9'; ctx.fillRect(0, h * 0.2, w, h * 0.08);
-    ctx.fillStyle = '#d9e4ef'; ctx.fillRect(0, h * 0.28, w, h * 0.42);
-    ctx.fillStyle = '#aebdcb'; ctx.fillRect(0, h * 0.7, w, h * 0.3);
-    ctx.fillStyle = 'rgba(255,255,255,0.35)';
-    for (let x = 0; x < w; x += 32) ctx.fillRect(x, h * 0.28, 2, h * 0.42);
+    const rng = seededRng(59);
+    const g = ctx.createLinearGradient(0, 0, 0, h);
+    g.addColorStop(0, '#eef4fb'); g.addColorStop(0.2, '#d9e6f4'); g.addColorStop(0.72, '#bccde0'); g.addColorStop(1, '#8fa3bc');
+    ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
+    // Blue belt near the top.
+    ctx.fillStyle = '#1379e6'; ctx.fillRect(0, h * 0.22, w, h * 0.11);
+    ctx.fillStyle = 'rgba(255,255,255,0.45)'; ctx.fillRect(0, h * 0.22, w, 2.5);
+    ctx.fillStyle = 'rgba(6,44,96,0.4)'; ctx.fillRect(0, h * 0.31, w, 2.5);
+    // Vertical panel seams with bevel highlight.
+    for (let x = 0; x < w; x += 42) {
+      ctx.fillStyle = 'rgba(52,74,104,0.42)'; ctx.fillRect(x, h * 0.36, 3, h * 0.52);
+      ctx.fillStyle = 'rgba(255,255,255,0.55)'; ctx.fillRect(x + 3, h * 0.36, 2, h * 0.52);
+      // Rivets
+      for (const ry of [0.44, 0.8]) {
+        ctx.fillStyle = 'rgba(60,84,116,0.55)';
+        ctx.beginPath(); ctx.arc(x + 21, h * ry, 2.6, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = 'rgba(255,255,255,0.8)';
+        ctx.beginPath(); ctx.arc(x + 20.2, h * ry - 0.8, 1.1, 0, Math.PI * 2); ctx.fill();
+      }
+    }
+    // Scuffs + lower shadow lip.
+    for (let i = 0; i < 60; i++) {
+      ctx.fillStyle = `rgba(80,104,136,${rng() * 0.1})`;
+      ctx.fillRect(rng() * w, h * 0.4 + rng() * h * 0.45, 2 + rng() * 10, 1 + rng() * 2);
+    }
+    const lip = ctx.createLinearGradient(0, h * 0.86, 0, h);
+    lip.addColorStop(0, 'rgba(30,48,74,0)'); lip.addColorStop(1, 'rgba(30,48,74,0.55)');
+    ctx.fillStyle = lip; ctx.fillRect(0, h * 0.86, w, h * 0.14);
   });
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.ClampToEdgeWrapping;
@@ -502,6 +607,25 @@ export class PlatformGenerator {
       const glow = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.05, 400), glowMat);
       glow.position.set(s * (TRACK_WIDTH / 2 + 0.02), 0.21, 0);
       this.trackGroup.add(rail, glow);
+    }
+    // Chunky rail brackets every 8 m (single InstancedMesh) add speed cues and depth to the edge.
+    {
+      const count = 50 * 2;
+      const bracketGeo = new RoundedBoxGeometry(0.34, 0.2, 0.55, 2, 0.05);
+      const bracketMat = new THREE.MeshStandardMaterial({ color: 0x2c4a78, roughness: 0.4, metalness: 0.45 });
+      const brackets = new THREE.InstancedMesh(bracketGeo, bracketMat, count);
+      brackets.castShadow = true;
+      brackets.receiveShadow = true;
+      const m4 = new THREE.Matrix4();
+      let idx = 0;
+      for (const s of [-1, 1]) {
+        for (let i = 0; i < 50; i++) {
+          m4.makeTranslation(s * (TRACK_WIDTH / 2 + 0.06), 0.04, -196 + i * 8);
+          brackets.setMatrixAt(idx++, m4);
+        }
+      }
+      brackets.instanceMatrix.needsUpdate = true;
+      this.trackGroup.add(brackets);
     }
     this.trackGroup.position.set(0, 0, -104);
     scene.add(this.trackGroup);
