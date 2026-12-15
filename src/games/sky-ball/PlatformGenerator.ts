@@ -100,6 +100,159 @@ function seededRng(seed: number): () => number {
   };
 }
 
+// ---- Seeded micro-detail maps for the runway (RCI-109) ----
+function latticeNoise(x: number, y: number, periodX: number, periodY: number, seed: number): number {
+  const xi = Math.floor(x), yi = Math.floor(y);
+  const fx = x - xi, fy = y - yi;
+  const sx = fx * fx * (3 - 2 * fx), sy = fy * fy * (3 - 2 * fy);
+  const h = (ix: number, iy: number) => {
+    const px = ((ix % periodX) + periodX) % periodX;
+    const py = ((iy % periodY) + periodY) % periodY;
+    let n = Math.imul(px, 374761393) ^ Math.imul(py, 668265263) ^ Math.imul(seed, 1442695041);
+    n = Math.imul(n ^ (n >>> 13), 1274126177);
+    return ((n ^ (n >>> 16)) >>> 0) / 4294967295;
+  };
+  const a = h(xi, yi), b = h(xi + 1, yi), c = h(xi, yi + 1), d = h(xi + 1, yi + 1);
+  const top = a + (b - a) * sx;
+  const bot = c + (d - c) * sx;
+  return top + (bot - top) * sy;
+}
+
+const smoothStep = (a: number, b: number, x: number): number => {
+  const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
+  return t * t * (3 - 2 * t);
+};
+
+function heightToNormalTexture(w: number, h: number, heights: Float32Array, strength: number): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = w; c.height = h;
+  const ctx = c.getContext('2d')!;
+  const img = ctx.createImageData(w, h);
+  const data = img.data;
+  const at = (x: number, y: number) => heights[(((y % h) + h) % h) * w + (((x % w) + w) % w)];
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const dx = (at(x + 1, y) - at(x - 1, y)) * strength;
+      const dy = (at(x, y + 1) - at(x, y - 1)) * strength;
+      const inv = 1 / Math.sqrt(dx * dx + dy * dy + 1);
+      const i = (y * w + x) * 4;
+      data[i] = Math.round((-dx * inv * 0.5 + 0.5) * 255);
+      data[i + 1] = Math.round((dy * inv * 0.5 + 0.5) * 255);
+      data[i + 2] = Math.round((inv * 0.5 + 0.5) * 255);
+      data[i + 3] = 255;
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.NoColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.anisotropy = 4;
+  return tex;
+}
+
+function fieldToTexture(w: number, h: number, field: Float32Array): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = w; c.height = h;
+  const ctx = c.getContext('2d')!;
+  const img = ctx.createImageData(w, h);
+  const data = img.data;
+  for (let i = 0; i < w * h; i++) {
+    const v = Math.round(Math.min(1, Math.max(0, field[i])) * 255);
+    data[i * 4] = v; data[i * 4 + 1] = v; data[i * 4 + 2] = v; data[i * 4 + 3] = 255;
+  }
+  ctx.putImageData(img, 0, 0);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.NoColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.anisotropy = 4;
+  return tex;
+}
+
+/** Normal + roughness maps matching the 3x4 staggered tile layout of the runway tops. */
+function trackTopDetail(xmas: boolean): { normal: THREE.CanvasTexture; roughness: THREE.CanvasTexture } {
+  const W = 256, H = 256;
+  const cw = W / 3, rh = H / 4;
+  const heights = new Float32Array(W * H);
+  const rough = new Float32Array(W * H);
+  const seed = xmas ? 173 : 47;
+  for (let y = 0; y < H; y++) {
+    const row = Math.floor(y / rh);
+    const ly = y / rh - row;
+    const off = (row % 2) ? cw / 2 : 0;
+    for (let x = 0; x < W; x++) {
+      const fxr = (x - off) / cw;
+      const cell = Math.floor(fxr);
+      const fx = fxr - cell;
+      // Distance in pixels to the nearest tile edge (beveled grout valley).
+      const dist = Math.min(Math.min(fx, 1 - fx) * cw, Math.min(ly, 1 - ly) * rh);
+      const edge = Math.min(1, dist / (xmas ? 7 : 5.5));
+      const bevel = edge * edge * (3 - 2 * edge);
+      const tileVar = latticeNoise(cell + 0.5, row + 0.5, 3, 4, xmas ? 31 : 13) - 0.5;
+      const grain = latticeNoise(x / 16, y / 16, 16, 16, seed) - 0.5;
+      const fine = latticeNoise(x / 8, y / 8, 32, 32, seed + 3) - 0.5;
+      const lumps = latticeNoise(x / 64, y / 64, 4, 4, seed + 7) - 0.5;
+      const streak = latticeNoise(x / 32, y / 128, 8, 2, seed + 11) - 0.5;
+      const idx = y * W + x;
+      if (xmas) {
+        heights[idx] = bevel * (0.78 + tileVar * 0.12) + lumps * 0.16 + grain * 0.05 + fine * 0.02;
+        let r = 0.54 + tileVar * 0.08 + (1 - bevel) * 0.32 + lumps * 0.28 + streak * 0.12 + grain * 0.08;
+        if (latticeNoise(x / 64, y / 64, 4, 4, seed + 19) > 0.66) r -= 0.22; // glazed ice patches
+        rough[idx] = Math.min(0.95, Math.max(0.2, r));
+      } else {
+        heights[idx] = bevel * (0.86 + tileVar * 0.1) + grain * 0.06 + fine * 0.025;
+        const scuff = latticeNoise(x / 16, y / 16, 16, 16, seed + 23) - 0.5;
+        const r = 0.27 + tileVar * 0.06 + (1 - bevel) * 0.45 + streak * 0.18 + scuff * 0.08;
+        rough[idx] = Math.min(0.92, Math.max(0.16, r));
+      }
+    }
+  }
+  return {
+    normal: heightToNormalTexture(W, H, heights, xmas ? 2.4 : 2.1),
+    roughness: fieldToTexture(W, H, rough),
+  };
+}
+
+/** Normal + roughness maps matching the runway flank panels (seams, rivets, belt ridge). */
+function trackSideDetail(): { normal: THREE.CanvasTexture; roughness: THREE.CanvasTexture } {
+  const W = 256, H = 128;
+  const heights = new Float32Array(W * H);
+  const rough = new Float32Array(W * H);
+  for (let y = 0; y < H; y++) {
+    const ny = y / H;
+    const belt = smoothStep(0.21, 0.235, ny) * (1 - smoothStep(0.305, 0.33, ny));
+    for (let x = 0; x < W; x++) {
+      let hVal = 0.5 + belt * 0.18;
+      // Panel seam grooves (matching 42px pitch in trackSideTexture).
+      let seamDist = 999;
+      for (let k = 0; k <= 6; k++) seamDist = Math.min(seamDist, Math.abs(x - 42 * k));
+      const seam = 1 - smoothStep(0, 2.6, seamDist);
+      if (ny > 0.35) hVal -= seam * 0.3;
+      // Rivet domes.
+      let bump = 0;
+      for (let k = 0; k <= 6; k++) {
+        const rx = x - (42 * k + 21);
+        for (const ry of [0.44 * H, 0.8 * H]) {
+          const d = Math.hypot(rx, y - ry);
+          bump = Math.max(bump, 1 - smoothStep(0, 4.2, d));
+        }
+      }
+      hVal += bump * 0.32;
+      // Gentle plate noise + scuffs.
+      const n = latticeNoise(x / 16, y / 16, 16, 8, 91) - 0.5;
+      const scuff = latticeNoise(x / 32, y / 16, 8, 8, 97) - 0.5;
+      hVal += n * 0.035;
+      const idx = y * W + x;
+      heights[idx] = hVal;
+      let r = 0.5 - belt * 0.2 + seam * 0.22 + bump * -0.14 + n * 0.1 + scuff * 0.12;
+      if (ny > 0.86) r += 0.16 * smoothStep(0.86, 1, ny);
+      rough[idx] = Math.min(0.9, Math.max(0.24, r));
+    }
+  }
+  return { normal: heightToNormalTexture(W, H, heights, 2.2), roughness: fieldToTexture(W, H, rough) };
+}
+
 /** Classic runway top: warm ivory stone tiles, bevelled seams, gold/coral inlays, subtle wear. */
 function trackTopTexture(): THREE.CanvasTexture {
   const tex = canvasTexture(256, 256, (ctx) => {
@@ -541,6 +694,13 @@ export class PlatformGenerator {
   private railMatRef: THREE.Material | null = null;
   private classicTopTex: THREE.Texture | null = null;
   private xmasTopTex: THREE.Texture | null = null;
+  private classicTopNormal: THREE.Texture | null = null;
+  private classicTopRough: THREE.Texture | null = null;
+  private xmasTopNormal: THREE.Texture | null = null;
+  private xmasTopRough: THREE.Texture | null = null;
+  private kerbMat: THREE.MeshStandardMaterial | null = null;
+  private accentMat: THREE.MeshStandardMaterial | null = null;
+  private jointMat: THREE.MeshStandardMaterial | null = null;
   private classicChevronTex: THREE.Texture | null = null;
   private xmasChevronTex: THREE.Texture | null = null;
 
@@ -548,10 +708,33 @@ export class PlatformGenerator {
     this.assets = assets;
     this.starGeo = assets.buildStarGeo();
     scene.add(this.course);
-    const topMat = new THREE.MeshStandardMaterial({ map: trackTopTexture(), roughness: 0.42 });
+    const topDetail = trackTopDetail(false);
+    topDetail.normal.repeat.set(1, 80);
+    topDetail.roughness.repeat.set(1, 80);
+    this.classicTopNormal = topDetail.normal;
+    this.classicTopRough = topDetail.roughness;
+    const topMat = new THREE.MeshStandardMaterial({
+      map: trackTopTexture(),
+      normalMap: topDetail.normal,
+      normalScale: new THREE.Vector2(0.7, 0.7),
+      roughness: 1,
+      roughnessMap: topDetail.roughness,
+      metalness: 0.04,
+    });
     this.trackTopMat = topMat;
     this.classicTopTex = topMat.map;
-    const sideMat = new THREE.MeshStandardMaterial({ map: trackSideTexture(), roughness: 0.5 });
+    const sideDetail = trackSideDetail();
+    sideDetail.roughness.repeat.set(60, 1);
+    sideDetail.normal.repeat.set(60, 1);
+    sideDetail.normal.wrapT = THREE.ClampToEdgeWrapping;
+    const sideMat = new THREE.MeshStandardMaterial({
+      map: trackSideTexture(),
+      normalMap: sideDetail.normal,
+      normalScale: new THREE.Vector2(0.55, 0.55),
+      roughness: 1,
+      roughnessMap: sideDetail.roughness,
+      metalness: 0.08,
+    });
     const bottomMat = new THREE.MeshStandardMaterial({ color: 0x9fb2c9, roughness: 0.8 });
     // BoxGeometry material order: +x, -x, +y (top), -y (bottom), +z, -z.
     this.runway = new THREE.Mesh(
@@ -562,6 +745,35 @@ export class PlatformGenerator {
     this.runway.castShadow = true;
     this.runway.receiveShadow = true;
     this.trackGroup.add(this.runway);
+    // Beveled edge kerbs + accent inlay + periodic expansion joints give real specular breaks up close.
+    {
+      this.kerbMat = new THREE.MeshStandardMaterial({ color: 0xf2cf7a, roughness: 0.34, metalness: 0.4 });
+      this.accentMat = new THREE.MeshStandardMaterial({ color: 0xf06a4d, roughness: 0.42, metalness: 0.12 });
+      this.jointMat = new THREE.MeshStandardMaterial({ color: 0xb9a78a, roughness: 0.82 });
+      const kerbGeo = new RoundedBoxGeometry(0.15, 0.036, 400, 2, 0.014);
+      const accentGeo = new RoundedBoxGeometry(0.045, 0.024, 400, 2, 0.009);
+      for (const s of [-1, 1]) {
+        const kerb = new THREE.Mesh(kerbGeo, this.kerbMat);
+        kerb.position.set(s * (TRACK_WIDTH / 2 - 0.12), 0.014, 0);
+        kerb.castShadow = false;
+        kerb.receiveShadow = true;
+        const accent = new THREE.Mesh(accentGeo, this.accentMat);
+        accent.position.set(s * (TRACK_WIDTH / 2 - 0.245), 0.012, 0);
+        accent.castShadow = false;
+        accent.receiveShadow = true;
+        this.trackGroup.add(kerb, accent);
+      }
+      const jointGeo = new RoundedBoxGeometry(TRACK_WIDTH - 0.54, 0.014, 0.05, 2, 0.006);
+      const joints = new THREE.InstancedMesh(jointGeo, this.jointMat, 81);
+      joints.receiveShadow = true;
+      const jm = new THREE.Matrix4();
+      for (let i = 0; i < 81; i++) {
+        jm.makeTranslation(0, 0.008, -200 + i * 5);
+        joints.setMatrixAt(i, jm);
+      }
+      joints.instanceMatrix.needsUpdate = true;
+      this.trackGroup.add(joints);
+    }
     // Golden-yellow outer rails with glowing cyan inner trim (matches Sample Render).
     const railMat = assets.paintMat(0xffc928);
     this.railMatRef = railMat;
@@ -610,12 +822,30 @@ export class PlatformGenerator {
   setTheme(world: 'classic' | 'christmas'): void {
     this.theme = world;
     const xmas = world === 'christmas';
-    if (!this.xmasTopTex) this.xmasTopTex = christmasTrackTexture();
+    if (!this.xmasTopTex) {
+      this.xmasTopTex = christmasTrackTexture();
+      const d = trackTopDetail(true);
+      d.normal.repeat.set(1, 80);
+      d.roughness.repeat.set(1, 80);
+      this.xmasTopNormal = d.normal;
+      this.xmasTopRough = d.roughness;
+    }
     this.trackTopMat.map = xmas ? this.xmasTopTex : this.classicTopTex;
+    this.trackTopMat.normalMap = xmas ? this.xmasTopNormal : this.classicTopNormal;
+    this.trackTopMat.roughnessMap = xmas ? this.xmasTopRough : this.classicTopRough;
     this.trackTopMat.needsUpdate = true;
     if (this.railMatRef instanceof THREE.MeshPhysicalMaterial) {
       this.railMatRef.color.setHex(xmas ? 0xd9232e : 0xffc928);
     }
+    if (this.kerbMat) {
+      this.kerbMat.color.setHex(xmas ? 0xcfeaff : 0xf2cf7a);
+      this.kerbMat.emissive.setHex(xmas ? 0x2a7fc8 : 0x000000);
+      this.kerbMat.emissiveIntensity = xmas ? 0.18 : 0;
+      this.kerbMat.metalness = xmas ? 0.1 : 0.4;
+      this.kerbMat.roughness = xmas ? 0.24 : 0.34;
+    }
+    if (this.accentMat) this.accentMat.color.setHex(xmas ? 0x1e9e4f : 0xf06a4d);
+    if (this.jointMat) this.jointMat.color.setHex(xmas ? 0x8fb2d6 : 0xb9a78a);
     if (!this.classicChevronTex) this.classicChevronTex = this.chevronMat.map;
     if (!this.xmasChevronTex) this.xmasChevronTex = christmasChevronTexture();
     this.chevronMat.map = xmas ? this.xmasChevronTex : this.classicChevronTex;
